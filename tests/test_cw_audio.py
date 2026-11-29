@@ -5,6 +5,7 @@ from __future__ import annotations
 import io
 import tempfile
 import unittest
+import wave
 from contextlib import redirect_stdout
 from pathlib import Path
 
@@ -60,6 +61,22 @@ class AudioExtractTests(unittest.TestCase):
         self.assertIn(str(self.root / "cli" / "talk.m4a"), buffer.getvalue())
         with redirect_stdout(io.StringIO()):
             self.assertEqual(main(["audio", str(self.silent), "--out", str(self.root / "cli")]), 2)
+
+    def test_cli_wav_is_the_contract_music_watcher_reads(self):
+        # music-watcher's AGENTS.md documents `content-watch audio <file> --format wav` as the way to a WAV that
+        # trackcard reads (soundfile, any rate, resampled there). Pin that: the subcommand and flag names, the path
+        # printed, a 16-bit PCM WAV, and the source's own sample rate kept (only --speech drops it to 16 kHz).
+        folder = self.root / "trackcard"
+        buffer = io.StringIO()
+        with redirect_stdout(buffer):
+            code = main(["audio", str(self.video), "--format", "wav", "--out", str(folder)])
+        self.assertEqual(code, 0)
+        out = folder / "talk.wav"
+        self.assertIn(str(out), buffer.getvalue())
+        with wave.open(str(out), "rb") as wav:
+            self.assertEqual(wav.getsampwidth(), 2)
+            self.assertEqual(wav.getframerate(), 48000)
+            self.assertAlmostEqual(wav.getnframes() / wav.getframerate(), 2.0, delta=0.5)
 
 
 if __name__ == "__main__":

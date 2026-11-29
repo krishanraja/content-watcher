@@ -11,7 +11,7 @@ class OpeningPromptContractTests(unittest.TestCase):
         text = PROMPT.read_text(encoding="utf-8")
 
         required_contract = (
-            "https://github.com/krishanraja/video-compression",
+            "https://github.com/krishanraja/content-watcher",
             "AGENTS.md",
             ".agents/skills/video-compression/SKILL.md",
             "--session-dir",
