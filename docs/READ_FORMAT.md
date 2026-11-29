@@ -13,6 +13,9 @@ two files and stored as one `content_reads` row, keyed by the sha256 of the file
 Readers: inspirationhouse tags cards from `read_md` and these top-level fields of `read`: `post`, `heard`,
 `words_text`. Those three are a promise: they are always present.
 
+Every consumer of a reading, and the fields each relies on, is listed in the README under "Who reads my output". A
+change to this format is announced to those consumers before it ships.
+
 ## Top level (every reading)
 
 | Field | Type | Meaning |

@@ -143,7 +143,7 @@ def draft_review(
 def submit_review(
     report: str | Path,
     *,
-    repository: str = "krishanraja/video-compression",
+    repository: str = "krishanraja/content-watcher",
 ) -> str:
     report_path = Path(report).expanduser().resolve()
     if not report_path.is_file():

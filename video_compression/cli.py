@@ -100,7 +100,7 @@ def build_parser() -> argparse.ArgumentParser:
     draft.add_argument("--summary-file")
     submit = feedback_commands.add_parser("submit", help="Submit an approved review as a GitHub issue")
     submit.add_argument("report")
-    submit.add_argument("--repo", default="krishanraja/video-compression")
+    submit.add_argument("--repo", default="krishanraja/content-watcher")
     return parser
 
 

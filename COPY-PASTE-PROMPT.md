@@ -2,10 +2,10 @@
 
 Copy the entire prompt below into a new ChatGPT Work task. It covers local setup, the compression conversation, optional content-aware clips, output verification, and the privacy-gated session learning loop.
 
-This prompt is for the Video Compression Engine only. The repository is now `krishanraja/content-watcher` (renamed from `video-compression` on 2026-10-24) and also holds Content Watcher, which this prompt does not use. The prompt below still names the old address, `krishanraja/video-compression`, because `tests/test_prompt_contract.py` requires that text and `video_compression/feedback.py` still defaults to it; GitHub should forward it to the new name (not re-checked). If a task cannot open the old address, use `https://github.com/krishanraja/content-watcher`.
+This prompt is for the Video Compression Engine only. The repository is now `krishanraja/content-watcher` (renamed from `video-compression` on 2026-10-24) and also holds Content Watcher, which this prompt does not use. The prompt, `tests/test_prompt_contract.py` and the feedback defaults in `video_compression/feedback.py` and `video_compression/cli.py` all name the new address (changed together on 2026-11-29).
 
 ```text
-Use https://github.com/krishanraja/video-compression as the operating repository for this task.
+Use https://github.com/krishanraja/content-watcher as the operating repository for this task.
 
 I need to compress a video locally. If this repository is attached as the primary folder of a ChatGPT Work local project, first read AGENTS.md and .agents/skills/video-compression/SKILL.md and follow them. If you only have this GitHub link and cannot access the repository or my source video, tell me once what repository folder, source folder, cloud permission, connector, or platform approval is needed. Do not claim that pasting a GitHub link grants local file access.
 
@@ -35,7 +35,7 @@ Session learning is part of completion:
 3. Before finishing, run feedback draft and create <session-directory>/session-review.md.
 4. Ensure the review includes my goal and purpose, the source environment and chosen profile or encoder without private paths, problems encountered, attempted fixes, the final resolution and result, what worked, the smallest reusable improvement proposed for the engine, and any unverified or residual risks.
 5. Privacy-review the report before it leaves the machine. Remove credentials, tokens, private absolute paths, share-link query strings, personal names, transcript excerpts, and sensitive media details. Do not submit raw session logs, the source video, review media, or generated clips.
-6. If I have already opted into automatic GitHub feedback in this task and GitHub CLI is authenticated, mark the report's privacy checkbox and submit it with feedback submit. Return the created issue URL. Otherwise leave the review locally ready to copy and give me this issue form: https://github.com/krishanraja/video-compression/issues/new?template=session-feedback.yml
+6. If I have already opted into automatic GitHub feedback in this task and GitHub CLI is authenticated, mark the report's privacy checkbox and submit it with feedback submit. Return the created issue URL. Otherwise leave the review locally ready to copy and give me this issue form: https://github.com/krishanraja/content-watcher/issues/new?template=session-feedback.yml
 7. GitHub feedback is useful but must never block delivery of the compressed video and clips.
 
 Finish only when you can give me absolute clickable paths to the compressed video, its verification report, any rendered clips, and the local session review. Report input and output sizes, percentage reduction, codec and encoder, full-decode result, segment status, and GitHub feedback status. Clearly distinguish suggested segments from clips that were actually rendered.

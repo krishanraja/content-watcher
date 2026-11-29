@@ -36,6 +36,34 @@ Windows Credential Manager (`Mindmake/engine-operator-token`, `Mindmake/apify-to
 carries counts and class names only. The `Mindmake/` key names and the scheduled task's name, `Mindmake Content Watcher`,
 stay as they are: both home computers find them by name (`NOW.md`, 2026-10-28).
 
+## Role in the brain
+
+Content Watcher is the fleet's senses: the perception layer that turns what Krish sees into measured text, with no model
+watching. It decides nothing about taste; it measures. The North Star it serves is in
+[`docs/NORTH_STAR.md`](docs/NORTH_STAR.md) and this section does not restate it.
+
+The creative loop it makes possible: a post he saves becomes measured mechanics (the hook, the pace, the shots and the
+framing), and those become evidence for his taste ledger and material for the week's ideas in plan-week. Reaching the
+style references `ve pace` measures a cut against is a further step, not built yet. It holds two mirrors up as well: his own raw recordings, read the same way and cut
+into clips, and his UX-feedback videos, turned into stills with what he said at each.
+
+The neighbours it feeds are taste-engine (inspirationhouse), content-engine and music-watcher, each listed with what it
+relies on below. humour-engine and divergence-engine could read the same text; those routes are proposals that belong to
+those repositories, not something this one calls.
+
+## Who reads my output
+
+Each consumer below depends on exact fields or commands. A change to any of them is announced to that consumer first
+(`docs/READ_FORMAT.md` says the same for the reading).
+
+| Consumer | What it reads | What it relies on |
+|---|---|---|
+| taste-engine (inspirationhouse): card tagging, `understand` and `links` | the `content_reads` row | `read_md` and `read.post`, `read.heard`, `read.words_text` (always present); `read.machine_stills.items[].still_sha256`; a request's `read_id` and the filed media's sha256, which link a card to its reading |
+| Control Center's North Star reader (`READERS['content-watcher']` in control-center `api/_northStarRefresh.ts`) | `content_watch_requests` joined to `content_reads` | `status: read` and `read_id` set by the report, and the reading's `created_at` within 15 minutes of `requested_at` |
+| content-engine: week options for plan-week and the Inspiration candidates | `content_reads` | `id`, `sha256`, `source_url`, `platform`, `shape`, `read_md` |
+| content-engine's UX-feedback lane (`api/ux-feedback/`) | what `content_watcher/feedback.py` uploads to Ventures > Bugs & Issues > venture | the stills and `feedback.md` written by `timeline --profile ux` |
+| music-watcher (trackcard) | the command line, run on the worker or a home computer | `content-watch fetch <url>` for the media and `content-watch audio <file> --format wav` for a 16-bit PCM WAV at the source's own sample rate (pinned by `tests/test_cw_audio.py`) |
+
 ---
 
 # Video Compression Engine
