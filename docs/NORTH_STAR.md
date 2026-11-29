@@ -4,6 +4,8 @@ Status: Current
 Owner: Krish Raja
 Last verified: 2026-11-14
 
+Serves: the Ikigai's "use what is around him better": every post Krish pastes becomes measured evidence for his taste ledger and the week's ideas.
+
 > Anything Krish points at, a link or a file, becomes a full text reading on his own machine and a card that asks why he likes it, with no model watching it.
 
 Set by Krish on 14 November 2026, his yes to D3 in `docs/DECISIONS.md`. It replaces the compression-only North Star set on 18 October 2026, before the rename. It is not reached yet. It is what every session in this repository works toward.
