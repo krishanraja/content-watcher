@@ -1,5 +1,0 @@
-Status: Documentation checked against the code on 2026-11-29. The README now says, near the top, that this repository is an engine in Krish's second brain (the eyes and ears) serving the job of using what is around him better, and lists `video-compress verify`. Two content-engine paths were wrong (`api/watch/_watch.ts` and `api/ux-feedback/` live under `apps/control-plane/`), BRIEF.md named the taste ledger at its old address `krishanraja/inspirationhouse` (now `krishanraja/taste-engine`), and docs/STATE.md gave 80 tests and a 2026-09-15 last change for `video_compression/`; all corrected. Every CLI command and flag the docs name was checked against `--help`. Tests: 199 run, all pass, 4 skipped.
-
-Next: in a steward pass, remove NOW.md's stale lines (the "Do not trust" old-address bullet, the duplicate D3 line, the done 2026-11-15 Next line on Drive links, and the 197 test count, now 199), and wire the docs steward caller once Krish gives it its token.
-
-North Star check (2026-11-29): holds.
