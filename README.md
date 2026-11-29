@@ -7,6 +7,10 @@ Watcher (package `content_watcher`, command `content-watch`) and the Video Compr
 `video_compression`, command `video-compress`). His own recordings need both. Where each stands right now:
 [`NOW.md`](NOW.md).
 
+In Krish's AI second brain this is an engine, not a brain structure or a consultant: the eyes and ears. It serves the
+job of using what is around him better, turning what inspires him on his phone into a style vocabulary the rest of the
+brain can use ("Role in the brain" below has the detail).
+
 ## Content Watcher in one minute
 
 ```sh
@@ -61,7 +65,7 @@ Each consumer below depends on exact fields or commands. A change to any of them
 | taste-engine (inspirationhouse): card tagging, `understand` and `links` | the `content_reads` row | `read_md` and `read.post`, `read.heard`, `read.words_text` (always present); `read.machine_stills.items[].still_sha256`; a request's `read_id` and the filed media's sha256, which link a card to its reading |
 | Control Center's North Star reader (`READERS['content-watcher']` in control-center `api/_northStarRefresh.ts`) | `content_watch_requests` joined to `content_reads` | `status: read` and `read_id` set by the report, and the reading's `created_at` within 15 minutes of `requested_at` |
 | content-engine: week options for plan-week and the Inspiration candidates | `content_reads` | `id`, `sha256`, `source_url`, `platform`, `shape`, `read_md` |
-| content-engine's UX-feedback lane (`api/ux-feedback/`) | what `content_watcher/feedback.py` uploads to Ventures > Bugs & Issues > venture | the stills and `feedback.md` written by `timeline --profile ux` |
+| content-engine's UX-feedback lane (`apps/control-plane/api/ux-feedback/`) | what `content_watcher/feedback.py` uploads to Ventures > Bugs & Issues > venture | the stills and `feedback.md` written by `timeline --profile ux` |
 | music-watcher (trackcard) | the command line, run on the worker or a home computer | `content-watch fetch <url>` for the media and `content-watch audio <file> --format wav` for a 16-bit PCM WAV at the source's own sample rate (pinned by `tests/test_cw_audio.py`) |
 
 ---
@@ -162,6 +166,9 @@ python -m video_compression analyze "/path/to/input.mp4" \
 python -m video_compression compress "/path/to/input.mp4" \
   --purpose "Drive sharing" \
   --output "/path/to/output/compressed.mp4"
+
+# Fully decode an existing output and compare it with its source (--quick for a faster check)
+python -m video_compression verify "/path/to/input.mp4" "/path/to/output/compressed.mp4"
 
 # Render purpose-aware segments selected in ChatGPT Work
 python -m video_compression cut "/path/to/input.mp4" \

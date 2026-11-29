@@ -50,7 +50,7 @@ installed there, so use it without being asked:
   `filing: "engine"` and claims every pasted link at once and reads every dropped file. The home computers are its
   backup: they take a link only after it has waited 15 minutes with nobody on it, and read no dropped file. YouTube
   refuses the worker's address, so a YouTube link goes to the home computers at once. The rule is content-engine's
-  (`api/watch/_watch.ts`, `claimableNow` and `heldReads`), so no machine's own settings decide it.
+  (`apps/control-plane/api/watch/_watch.ts`, `claimableNow` and `heldReads`), so no machine's own settings decide it.
 - Never commit media, never hand-copy a key onto the worker (its secrets live in a root-only store), and never copy
   `~/.codex/auth.json` anywhere.
 
