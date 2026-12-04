@@ -20,6 +20,8 @@ content-watch read path/to/video.mp4 --out readings      # read.json + read.md, 
 content-watch fetch "https://www.tiktok.com/@a/video/1" --out fetched
 content-watch timeline path/to/recording.mp4 --profile ux   # stills with what was said and shown at each; local only
 content-watch audio path/to/video.mp4                        # the audio track as its own file, ffmpeg only, no AI (--format wav --speech for Whisper)
+content-watch transcribe path/to/appointment.m4a --speakers 3   # a conversation with who said what; local only
+content-watch voice add Krish path/to/recording.m4a --part 22:44-22:47   # enrol a voice once; transcripts name it after
 content-watch watch --once          # claim pasted links, fetch, file, read, report; then read new drops
 ```
 
@@ -39,6 +41,61 @@ Settings live in `%LOCALAPPDATA%\content-watcher\config.json` (`content-watch co
 Windows Credential Manager (`Mindmake/engine-operator-token`, `Mindmake/apify-token`) and never printed. The log there
 carries counts and class names only. The `Mindmake/` key names and the scheduled task's name, `Mindmake Content Watcher`,
 stay as they are: both home computers find them by name (`NOW.md`, 2026-10-28).
+
+## Transcribing a conversation
+
+A recording of people talking (an appointment, a meeting, a call) becomes `<name>.transcript.md` and
+`<name>.transcript.json`, with each line under the person who said it. Whisper hears the words; a 26 MB speaker
+model (WeSpeaker ResNet34, ONNX, fetched once into the settings folder and checked against its digest) tells the
+voices apart. Nothing is uploaded, filed or reported, and no language model is involved.
+
+```sh
+content-watch transcribe appointment.m4a --speakers 3 --language en --out transcripts
+content-watch transcribe --relabel transcripts/appointment.transcript.json --name A=Mum --name B=Doctor
+content-watch voice add Krish appointment.m4a --part 22:44-22:47 --part 22:48-22:50   # once; named from then on
+content-watch voice list
+```
+
+- Speakers it cannot name are lettered A, B, C in the order they first speak. The table at the top gives each one's
+  talk time and voice pitch, which is usually enough to put a name to a letter; `--relabel` then renames them from
+  the saved JSON without hearing the recording again.
+- An enrolled voice is named in every later transcript it speaks in, and left out of one it does not. A few
+  seconds of only that person is enough, in one part or several short ones (`--part` is repeatable).
+- `--speakers` is worth giving when known: without it the count is worked out from how cleanly the voices separate.
+- Check short lines. Voices are told apart by sound alone, and a one-word reply between two other voices is the
+  likeliest to land on the wrong person.
+
+**How long it takes.** Measured on 4 December 2026 on 120 s of a 24 minute GP appointment, against a hand-checked
+transcript (Krish's Snapdragon X Elite laptop, 12 cores, Linux ARM64 in WSL):
+
+| Whisper setting | Speed | Word error |
+|---|---|---|
+| turbo, beam 1, batched (the `transcribe` default) | 1.9x real time | 29% |
+| small, beam 1, batched (the `read` default) | 1.9x real time | 30% |
+| turbo, beam 1, one stretch at a time | 1.1x real time | 30% |
+| small, beam 5, one stretch at a time (the `read` default before this change) | 0.7x real time | 41% |
+| turbo, beam 5, one stretch at a time (what the session that prompted this used) | 0.5x real time | 33% |
+
+The whole 24 minute appointment, end to end in WSL with one voice enrolled, took 7 min 24 s (3.2x real time;
+hearing 5 min 28 s, the rest telling voices apart), against more than 30 minutes by hand-assembled scripts the same
+day. 88% of its words sat under the same speaker as the hand-checked transcript, and the enrolled voice was named on
+all four of the lines that were his. The misses are short replies inside another person's turn ("Why not?",
+"Sorry?"), which a 1.5 s voice window cannot separate. (The word error rate counts every word that differs from a
+cleaned-up transcript, so it reads high; the order is what matters.)
+
+**On an ARM64 Windows computer, run it in WSL.** CTranslate2, Whisper's engine, publishes no Windows ARM64 build, so
+on Krish's Snapdragon laptop Windows Python is x64 under emulation and Whisper runs several times slower than the
+same CPU does natively in Linux (`content-watch doctor` shows `native cpu: no`, and `transcribe` says so before it
+starts). In WSL Ubuntu, where CTranslate2 has a native ARM64 build:
+
+```sh
+python3 -m venv ~/.local/share/content-watcher-venv
+~/.local/share/content-watcher-venv/bin/pip install -e "$(wslpath '<your clone, as a Windows path>')[watch]"
+~/.local/share/content-watcher-venv/bin/content-watch transcribe "$(wslpath '<the recording>')" --speakers 3 --out transcripts
+```
+
+Set `HF_HUB_CACHE` to the Windows model cache (`.cache/huggingface/hub` in the Windows home, under `/mnt/c`) to reuse the models Windows already fetched (loading
+across `/mnt/c` adds about 30 s), or leave it unset to fetch them once into WSL.
 
 ## Role in the brain
 
