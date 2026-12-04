@@ -1,4 +1,4 @@
-"""content-watch: fetch, read, timeline, audio, watch and doctor."""
+"""content-watch: fetch, read, timeline, audio, transcribe, voice, watch and doctor."""
 
 from __future__ import annotations
 
@@ -66,6 +66,109 @@ def _audio(args: argparse.Namespace) -> int:
         return 2
     print(f"Audio, {output.stat().st_size / 1_000_000:.1f} MB:")
     print(f"  {output}")
+    return 0
+
+
+def _pairs(values: list[str] | None) -> dict[str, str]:
+    names = {}
+    for value in values or []:
+        label, _, name = value.partition("=")
+        if not label or not name:
+            raise ValueError(f"--name wants LABEL=Name, e.g. A=Mum, not {value!r}")
+        names[label.strip()] = name.strip()
+    return names
+
+
+def _seconds(value: str) -> float:
+    total = 0.0
+    for part in value.strip().split(":"):
+        total = total * 60 + float(part)
+    return total
+
+
+def _parts(values: list[str] | None) -> list[tuple[float, float]] | None:
+    """START-END pairs in seconds or m:ss, e.g. 22:44-22:47."""
+    if not values:
+        return None
+    out = []
+    for value in values:
+        start, sep, end = value.partition("-")
+        if not sep:
+            raise ValueError(f"--part wants START-END, e.g. 22:44-22:47, not {value!r}")
+        out.append((_seconds(start), _seconds(end)))
+    return out
+
+
+def _transcribe(args: argparse.Namespace) -> int:
+    """A conversation as a transcript with who said what: local only, never filed, reported or uploaded."""
+    from . import transcribe
+
+    try:
+        names = _pairs(args.name)
+        if args.relabel:
+            made = transcribe.relabel(Path(args.relabel).expanduser().resolve(), names)
+        else:
+            if not args.path:
+                print("Failed: give a recording, or --relabel a .transcript.json")
+                return 2
+            from .read.audio import emulated
+
+            if emulated():
+                print("Note: this Python is x64 under emulation on an ARM64 CPU, so Whisper runs several times "
+                      "slower than it could; README 'Transcribing a conversation' says how to run it in WSL.")
+            made = transcribe.transcribe(
+                Path(args.path).expanduser().resolve(), Path(args.out).expanduser().resolve(), count=args.speakers,
+                voices=args.voice, use_voices=not args.no_voices, names=names, model=args.model,
+                language=args.language, beam_size=args.beam, batched=not args.sequential,
+            )
+    except (ValueError, FileExistsError, RuntimeError) as exc:
+        print(f"Failed: {exc}")
+        return 2
+    data = made.data
+    print(f"{len(data['turns'])} turns from {len(data['speakers'])} speakers "
+          f"in {data['took_seconds']}s ({data['realtime']}x real time):")
+    for row in data["speakers"]:
+        label = data.get("names", {}).get(row["label"], row["label"])
+        print(f"  {label}: {row['seconds']}s, {row['share']}%, pitch {row.get('pitch_hz') or '?'} Hz"
+              + (" (enrolled voice)" if row["enrolled"] else ""))
+    print(f"  {made.markdown}")
+    return 0
+
+
+def _voice(args: argparse.Namespace) -> int:
+    from . import transcribe
+    from .read import speakers
+
+    if args.action != "list" and not args.name:
+        print(f"Failed: voice {args.action} needs a NAME")
+        return 2
+    if args.action == "list":
+        folder = speakers.voices_dir()
+        rows = sorted(folder.glob("*.json")) if folder.is_dir() else []
+        if not rows:
+            print("No enrolled voices. Add one: content-watch voice add NAME RECORDING --part 1:02-1:20")
+        for path in rows:
+            data = json.loads(path.read_text(encoding="utf-8"))
+            print(f"{data['name']}: {data['speech_seconds']}s of speech from {data['source']}, enrolled {data['enrolled']}")
+        return 0
+    if args.action == "remove":
+        target = speakers.voices_dir() / f"{speakers.check_name(args.name)}.json"
+        if not target.is_file():
+            print(f"Failed: no enrolled voice called {args.name}")
+            return 2
+        target.unlink()
+        print(f"Removed {target}")
+        return 0
+    if not args.path:
+        print("Failed: give a recording of them speaking")
+        return 2
+    try:
+        saved, speech = transcribe.enroll(args.name, Path(args.path).expanduser().resolve(), parts=_parts(args.part))
+    except (ValueError, RuntimeError) as exc:
+        print(f"Failed: {exc}")
+        return 2
+    print(f"Enrolled {args.name} from {speech:.0f}s of speech:")
+    print(f"  {saved}")
     return 0
 
 
@@ -138,6 +241,31 @@ def build_parser() -> argparse.ArgumentParser:
                        help="copy keeps the original audio untouched and is fastest (default); wav and mp3 re-encode")
     audio.add_argument("--speech", action="store_true", help="with --format wav: 16 kHz mono, the shape Whisper reads")
     audio.set_defaults(func=_audio)
+
+    talk = sub.add_parser("transcribe", help="a conversation (appointment, meeting, call) as a transcript with who "
+                          "said what (local only: nothing is filed, reported or uploaded)")
+    talk.add_argument("path", nargs="?")
+    talk.add_argument("--out", default="transcripts")
+    talk.add_argument("--speakers", type=int, help="how many people speak, if known (default: worked out)")
+    talk.add_argument("--voice", action="append", help="use only this enrolled voice (repeatable; default: all)")
+    talk.add_argument("--no-voices", action="store_true", help="name no one: letter every speaker")
+    talk.add_argument("--name", action="append", help="LABEL=Name, e.g. A=Mum (repeatable)")
+    talk.add_argument("--relabel", metavar="JSON", help="rename speakers in a .transcript.json already made, "
+                      "with --name, without hearing the recording again")
+    talk.add_argument("--model", default="turbo", help="faster-whisper model (default turbo; small is quicker, rougher)")
+    talk.add_argument("--language", help="the language spoken, e.g. en (default: Whisper decides)")
+    talk.add_argument("--beam", type=int, default=1, help="beam size (default 1; 5 is slower for little gain)")
+    talk.add_argument("--sequential", action="store_true", help="one stretch at a time instead of batched")
+    talk.set_defaults(func=_transcribe)
+
+    voice = sub.add_parser("voice", help="enrolled voices that transcripts name (kept on this machine only)")
+    voice.add_argument("action", choices=("add", "list", "remove"))
+    voice.add_argument("name", nargs="?")
+    voice.add_argument("path", nargs="?")
+    voice.add_argument("--part", action="append", metavar="START-END",
+                       help="a stretch where only they speak, in seconds or m:ss, e.g. 22:44-22:47 (repeatable; "
+                       "default the whole recording)")
+    voice.set_defaults(func=_voice)
 
     watch = sub.add_parser("watch", help="one run of the queue and the drop folders")
     watch.add_argument("--once", action="store_true", required=True)

@@ -1,0 +1,10 @@
+Status: Whisper is several times faster and conversations get speakers, from a session where a 24 minute GP appointment took over 30 minutes to transcribe by hand-assembled scripts.
+
+- **Every reading is faster.** It now uses every core: faster-whisper's own default was 4 threads, a third of a 12-core laptop. Models load once per run, a cached model loads without a network check (one load hung for minutes), and decoding is batched at beam 1. On 120 s of a hand-checked recording (Linux ARM64, 12 threads), the old `read` setting (small, beam 5, one stretch at a time) ran 0.7x real time at 41% word error; the new one ran 1.9x at 30%. README "Transcribing a conversation" has the full table.
+- **`content-watch transcribe` is new.** It turns a conversation recording into `.transcript.md` and `.json`, each line under its speaker. The speakers come from a 26 MB local ONNX voice model (WeSpeaker ResNet34), fetched once and checked against its digest; there is no torch and no new dependency. `content-watch voice add` enrols a voice once so later transcripts name it, and `--relabel` renames lettered speakers without hearing the recording again.
+- **End to end on the appointment.** In WSL, with Krish's voice enrolled from three short bursts, the whole 24 minutes took 7 min 24 s (3.2x real time), against more than 30 minutes by hand. 88% of its words sat under the same speaker as the hand-checked transcript, and Krish was named on all four of his lines. The misses are short replies inside another person's turn.
+- **ARM64 laptop finding.** Krish's laptop is a Snapdragon X Elite. Its Windows Python, including the installed watcher (an editable install from the `makeyourmindup\content-watcher` clone, on Python 3.12), is x64 under emulation, because CTranslate2 ships no Windows ARM64 build. `content-watch doctor` now shows `native cpu: no` there, and README says how to run `transcribe` natively in WSL.
+
+Next: put to Krish whether the laptop's watcher should pull main and move into WSL. Pulling gives it the faster settings at once; WSL takes it off emulation.
+
+North Star check (2026-12-04): holds.

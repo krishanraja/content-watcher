@@ -147,6 +147,20 @@ def checks(config: Config) -> list[dict]:
                                               ("tesseract", bool(tesseract)), ("opencv", has_cascade)) if not ok]
     add("timeline", not timeline_missing, "full" if not timeline_missing else "without " + ", ".join(timeline_missing),
         "stills with what was said and shown at each (content-watch timeline, and every video reading)")
+    from .read import audio, speakers  # local import: doctor must still run where numpy is missing
+
+    add("native cpu", not audio.emulated(),
+        "x64 Python under emulation on an ARM64 CPU: Whisper runs several times slower here; transcribe in WSL "
+        "(README, Transcribing a conversation)" if audio.emulated() else "yes",
+        "Whisper at full speed")
+
+    onnx = _module_version("onnxruntime")
+    model = speakers.model_path()
+    voices = sorted(path.stem for path in speakers.voices_dir().glob("*.json")) if speakers.voices_dir().is_dir() else []
+    add("speakers", bool(onnx) and bool(whisper),
+        (f"onnxruntime {onnx}, model " + ("present" if model.is_file() else "fetched (26 MB) on first use")
+         + f", {len(voices)} enrolled voice(s)") if onnx else "missing: comes with faster-whisper",
+        "who said what (content-watch transcribe)")
     add("engine_rev", True, ENGINE_REV, "the reading format")
     return rows
 

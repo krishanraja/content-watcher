@@ -51,11 +51,51 @@ def decode_samples(path: Path, timeout: float = 600) -> array.array:
     return samples
 
 
+_MODELS: dict[str, object] = {}
+
+
+def emulated() -> bool:
+    """True when this is an x64 Python running under emulation on an ARM64 Windows computer (Krish's Snapdragon
+    laptop, found 4 December 2026). CTranslate2, Whisper's engine, ships no Windows ARM64 build, so Whisper here
+    is emulated and several times slower than the same CPU running Linux ARM64 natively in WSL."""
+    import platform
+    import sys
+
+    return sys.platform == "win32" and platform.machine().upper() == "ARM64" and "AMD64" in sys.version
+
+
+def threads() -> int:
+    """CPU threads for Whisper and the speaker model: every core this machine has, up to 16. faster-whisper's own
+    default is 4, a third of a 12-core laptop (measured 4 December 2026). CONTENT_WATCH_THREADS overrides it."""
+    override = os.environ.get("CONTENT_WATCH_THREADS", "")
+    if override.isdigit() and int(override) > 0:
+        return int(override)
+    return max(1, min(os.cpu_count() or 4, 16))
+
+
+def whisper_model(size: str):
+    """One loaded model per size for the life of the process: a reading that retries, a post with several files
+    and a watch run with several links each paid seconds to load the same model again."""
+    model = _MODELS.get(size)
+    if model is None:
+        from faster_whisper import WhisperModel  # type: ignore
+
+        try:
+            # A model already on disk loads without asking Hugging Face first: that check can hang for minutes
+            # on a slow link (4 December 2026), and it is made on every load.
+            model = WhisperModel(size, device="cpu", compute_type="int8", cpu_threads=threads(),
+                                 local_files_only=True)
+        except Exception:  # noqa: BLE001 - not cached yet: fetch it once, the old way
+            model = WhisperModel(size, device="cpu", compute_type="int8", cpu_threads=threads())
+        _MODELS[size] = model
+    return model
+
+
 def transcribe(path: Path, *, model_size: str | None = None, timeout: float = 1800) -> Heard:
     if not has_audio_stream(path):
         return Heard("silent", "no_audio_stream")
     try:
-        from faster_whisper import WhisperModel  # type: ignore
+        import faster_whisper  # type: ignore  # noqa: F401
         import numpy  # type: ignore
     except Exception:  # noqa: BLE001 - any import failure means the measure is unavailable
         return Heard("failed", "no_whisper")
@@ -69,9 +109,29 @@ def transcribe(path: Path, *, model_size: str | None = None, timeout: float = 18
     if float(numpy.abs(audio).max()) < 1e-4:
         return Heard("silent", "digital_silence")
     size = model_size or os.environ.get("CONTENT_WATCH_WHISPER", "small")
+    return transcribe_samples(audio, model_size=size)
+
+
+# Measured 4 December 2026 on 120 s of a hand-checked recording, Linux ARM64, 12 threads (small model): beam 5 one
+# stretch at a time took 181 s with a 41% word error rate; beam 1 batched took 64 s with 30%. Batched decoding cuts
+# the audio at pauses and decodes the pieces together, and beam 5 bought nothing a reading uses.
+BEAM_SIZE = 1
+BATCHED = True
+
+
+def transcribe_samples(audio, *, model_size: str = "small", language: str | None = None,
+                       beam_size: int = BEAM_SIZE, batched: bool = BATCHED) -> Heard:
+    """Whisper over 16 kHz mono float samples already in memory, with word timings."""
     try:
-        model = WhisperModel(size, device="cpu", compute_type="int8")
-        pieces, info = model.transcribe(audio, word_timestamps=True, vad_filter=True, beam_size=5)
+        model = whisper_model(model_size)
+        if batched:
+            from faster_whisper import BatchedInferencePipeline  # type: ignore
+
+            pieces, info = BatchedInferencePipeline(model).transcribe(
+                audio, language=language, word_timestamps=True, beam_size=beam_size, batch_size=8)
+        else:
+            pieces, info = model.transcribe(audio, language=language, word_timestamps=True, vad_filter=True,
+                                            beam_size=beam_size)
         segments, words = [], []
         for piece in pieces:
             segments.append({"start": round(piece.start, 2), "end": round(piece.end, 2), "text": piece.text.strip()})
