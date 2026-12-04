@@ -1,7 +1,7 @@
 ---
 repo: krishanraja/content-watcher
 product: Content Watcher
-as_of: 2026-11-29
+as_of: 2026-12-04
 head: ef7b665
 lifecycle: beta
 production_url: none
@@ -24,21 +24,19 @@ Krish, and the systems that learn his taste. Posts he saves all day reach the co
 
 Its readings feed the content engine, which is a makeyourmindup product, not a Mindmake one (Ruling, Krish, 2026-10-28: "content-engine, which is not a mindmake product, it's a makeyourmindup product"). The heading above is the fleet's own wording, and it changes only through the docs steward.
 
-## Where it is right now (as of 2026-11-29)
+## Where it is right now (as of 2026-12-04)
 
 <!-- north-star-state {"week_of":"2026-11-09","week_target":100,"current":60,"current_as_of":"2026-11-19","current_source":"Control Center content_watch_requests joined to content_reads on read_id: links pasted this ISO week, at least 15 minutes old, read within 15 minutes of the paste, read by Control Center","urgency":3,"urgency_reason":"at 60% of this week's target"} --> **North Star number: U3, well behind.** Share of links he pastes that become a card with a full reading within 15 minutes, with no manual step: 60%, against 100% this week. Two experiments a week, growth output doubled.
 
 Lifecycle: beta. Content Watcher is built, merged and installed on both home computers, and pasted links are followed end to end: 18 of 23 requests in `content_watch_requests` reached `read` between 27 October and 12 November (Supabase, read-only count, 2026-11-14). The Video Compression Engine is published and unchanged since 2026-09-15 (`git log -- video_compression`). The detail is in `README.md`.
 
+- Whisper is several times faster for every reading and conversations get speakers (#50), from a session where a 24 minute GP appointment took over 30 minutes to transcribe by hand-assembled scripts. Every reading now uses every core (faster-whisper's default was 4 threads), loads each model once per run and without a network check, and decodes batched at beam 1: on 120 s of a hand-checked recording the old read setting ran 0.7x real time at 41% word error, the new one 1.9x at 30% (README "Transcribing a conversation"). The new `content-watch transcribe` writes a transcript with each line under its speaker from a 26 MB local ONNX voice model with no new dependency, `content-watch voice add` enrols a voice once so later transcripts name it, and on the appointment the whole run took 7 min 24 s in WSL with 88% of words under the same speaker as the hand-checked transcript. (2026-12-04)
 - the North Star now names what it serves above it (the Serves line Krish approved on 2026-11-29), so the auditor's vision check can trace its number to the Ikigai or the priority ladder. (2026-11-29)
 - Google Drive and Docs links are no longer content-watcher's: Control Center files each one into his folder at save, claimed by control-center-drive and never queued (control-center api/inspiration.ts saveDriveLink), and its quick knock refiles the old ones content-watcher failed (refileDriveLinks), so the 2026-11-15 Next line is done. The prompt, its test and the feedback defaults now name krishanraja/content-watcher, which closes the old-address item under "Do not trust". The README names every consumer of a reading and what each relies on, and its role in the brain; tests/test_cw_audio.py pins music-watcher's `content-watch audio <file> --format wav` route. (2026-11-29)
 - Documentation checked against the code on 2026-11-29. The README now says, near the top, that this repository is an engine in Krish's second brain (the eyes and ears) serving the job of using what is around him better, and lists `video-compress verify`. Two content-engine paths were wrong (`api/watch/_watch.ts` and `api/ux-feedback/` live under `apps/control-plane/`), BRIEF.md named the taste ledger at its old address `krishanraja/inspirationhouse` (now `krishanraja/taste-engine`), and docs/STATE.md gave 80 tests and a 2026-09-15 last change for `video_compression/`; all corrected. Every CLI command and flag the docs name was checked against `--help`. Tests: 199 run, all pass, 4 skipped. (2026-11-29)
 - The fold holds NOW.md to its 12,000-byte cap on every push to main, note or none, moving the oldest dated status lines to `docs/history/NOW-changes.md` (ai-harness's `--now-cap`); `tests/test_layout.py` checks `checks.yml` passes the same cap. (2026-11-15)
 - Camoufox evaluated as a browser adapter and not adopted, nothing installed (`docs/CAMOUFOX.md`): no miss in the record is one a browser would fix, and its one addition, getting past bot detection, would get round the platforms' stated restrictions. (2026-11-15)
 - the branch sweep takes an approved list (branch@sha) on a hand run and deletes each named branch only at that exact commit, skipping and logging anything else; the weekly run is unchanged. Copied from ai-harness's canonical script and workflow. (2026-11-15)
-- A weekly branch sweep (`.github/workflows/branch-sweep.yml`, Sunday 03:17 UTC, and by hand) deletes every remote branch whose work is already on main and lists each branch it keeps with why: unmerged work, an open pull request, protected (Ruling, Krish, 2026-11-15). The script is `.github/scripts/branch_sweep.py`, copied unchanged from ai-harness, which holds the canonical copy. (2026-11-15)
-- the worker (cloud-vps) is first for every content-watcher task: it claims each pasted link at once and reads every dropped file; the home computers are its 15-minute backup and read no dropped file; YouTube links go to the home computers, since YouTube refuses the worker (content-engine #709 decides it on the server). (2026-11-15)
-- Content Watcher also runs on the worker server as machine `cloud-vps` (filing: engine), switched on 2026-11-14 at 21:14 UTC and running every minute like the home task; it backs up the home computers on the board's pasted links and, through a read-only, new-files-only Drive mirror switched on at 21:45 UTC, on drops in Production Inspo and Content Inspo. It holds no Apify key (CONTENT_WATCH_APIFY_VIA_ENGINE=1). The home computers' task is unchanged. Evidence: ai-harness state/vps/MIGRATION-2026-11-14.md. (2026-11-14)
 - **Built and on main** (`git log`, `content_watcher/`): the reading engine, the fetch chains for Instagram, TikTok, YouTube and LinkedIn (`docs/FALLBACKS.md`, `content_watcher/fetch/__init__.py`), the watch loop, `doctor`, and `scripts/install-content-watch.ps1`. Merged as #3, #4, #6, #7 and #8; the build branch is gone.
 - **Tests** (run 2026-11-14, `python -m unittest discover -s tests`, Linux container): 197 tests, all pass, 4 skipped. They use fixtures, fake responses and generated media; none reaches a platform. On 2026-10-28 the count was 133, and with faster-whisper, OpenCV and tesseract hidden, as on CI, all passed with 5 skipped.
 - **Tested live, from a cloud machine on 2026-10-24** (`docs/FALLBACKS.md`): Instagram's embed player on a reel, a three-video carousel and a photo post, with a full fetch and reading of the reel through `content-watch`; TikWM on a TikTok video and photo post. **Not tested live:** the YouTube and LinkedIn chains (built from the research in `docs/FETCH_METHODS.md`, fixture tests only), Tikmate's download, and any Apify run.
@@ -47,18 +45,19 @@ Lifecycle: beta. Content Watcher is built, merged and installed on both home com
 
 ## What changed recently
 
+- 2026-12-04 `content-watch doctor` now shows `native cpu: no` where an x64 Python runs under emulation on an ARM64 CPU. Krish's Snapdragon laptop is one, and so is its installed watcher, an editable install from the `makeyourmindup\content-watcher` clone on Python 3.12, because CTranslate2 ships no Windows ARM64 build; README says how to run `transcribe` natively in WSL.
 - 2026-11-29 still open after the fold, NOW.md's "Do not trust" bullet on the old address, its "Measure the North Star number" item and the duplicate D3 line need removing in a steward pass.
 Each change, newest first, is in `docs/history/NOW-changes.md` (moved there verbatim on 2026-10-29). `NOW.md` stays under its byte cap (12,000 bytes, `tests/test_layout.py`).
 
 ## What is next and what is waiting on Krish
 
-- Next (2026-11-29): none from this change.
+- Next (2026-12-04): put to Krish whether the laptop's watcher pulls main and moves into WSL; pulling gives it the faster settings at once, and WSL takes it off emulation.
 - **D1 answered** (2026-10-24, "Yes to Drive filing"): fetched media files into his two Drive folders. **D2 answered** ("Apify with $5 cap"). Both are in `docs/DECISIONS.md`.
 - **Proved live on 28 October (head `2348567`):** on Surface a pasted Instagram reel, queued again at 08:27:43 UTC, was claimed, fetched, read with its words and reported by 08:29:09, with its one filed copy reused and nothing added to Drive. The YouTube file Krish shared, dropped in Content Inspo at 08:27:29, was read at 08:31:09 (140 s, words heard, 8 shots). Both computers run this head; neither holds a Firefox Instagram session (`session.instagram.none`), so an age-restricted post goes to the paid downloader, through the engine when a machine has no key of its own. content-engine's recordings pass now runs every console task of his with no window (Lorimer 7 of 7; Surface 4, with 3 installed with admin rights waiting on one admin run).
 - Checkpoint still open (brief section 10 step 2): read one real saved video from his Inspiration folder and compare its `read.md` token count with the taste ledger's eight 512px frames. Needs the home computer or his go-ahead to read one Drive file.
 - **W3.2 stills folder** (Krish's default, 2026-10-29): Drive > Ventures > Active Ventures > makeyourmindup > 4 Growth > Machine stills, id `1ryqrwjUloZwlKjn8UroVb6buwKIAPvwf`. A machine whose synced Drive has it files the stills there; inspirationhouse reads it by that id.
 - Measure the North Star number and record it on the first line under "Where it is right now".
-- North Star check (2026-11-29): holds.
+- North Star check (2026-12-04): holds.
 
 ## Read next
 

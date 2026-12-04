@@ -1,7 +1,0 @@
-Status: Whisper is several times faster for every reading and conversations get speakers (#50), from a session where a 24 minute GP appointment took over 30 minutes to transcribe by hand-assembled scripts. Every reading now uses every core (faster-whisper's default was 4 threads), loads each model once per run and without a network check, and decodes batched at beam 1: on 120 s of a hand-checked recording the old read setting ran 0.7x real time at 41% word error, the new one 1.9x at 30% (README "Transcribing a conversation"). The new `content-watch transcribe` writes a transcript with each line under its speaker from a 26 MB local ONNX voice model with no new dependency, `content-watch voice add` enrols a voice once so later transcripts name it, and on the appointment the whole run took 7 min 24 s in WSL with 88% of words under the same speaker as the hand-checked transcript.
-
-Changed: `content-watch doctor` now shows `native cpu: no` where an x64 Python runs under emulation on an ARM64 CPU. Krish's Snapdragon laptop is one, and so is its installed watcher, an editable install from the `makeyourmindup\content-watcher` clone on Python 3.12, because CTranslate2 ships no Windows ARM64 build; README says how to run `transcribe` natively in WSL.
-
-Next: put to Krish whether the laptop's watcher pulls main and moves into WSL; pulling gives it the faster settings at once, and WSL takes it off emulation.
-
-North Star check (2026-12-04): holds.
