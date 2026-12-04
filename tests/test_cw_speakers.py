@@ -108,6 +108,13 @@ class GroupingTests(unittest.TestCase):
         labels = (prints @ found.centroids.T).argmax(axis=1)
         self.assertGreater((labels[truth == 2] == 0).mean(), 0.95)
 
+    def test_too_little_speech_is_one_speaker(self):
+        found = speakers.find_speakers(np.zeros((0, 256), dtype=np.float32), count=3, voices={"Krish": np.ones(256)})
+        self.assertEqual(found.names, ["A"])
+        words = [{"start": 0.0, "end": 0.4, "word": "hi"}]
+        labels = speakers.label_words(words, [], np.zeros((0, 256)), found)
+        self.assertEqual(speakers.turns(words, labels, found.names)[0]["speaker"], "A")
+
     def test_a_crumb_of_a_cluster_is_folded_away(self):
         centres = _voices()
         prints, truth = _prints(centres, [200, 150, 2])

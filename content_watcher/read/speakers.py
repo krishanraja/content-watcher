@@ -247,6 +247,8 @@ def find_speakers(prints, *, count: int | None = None, voices: dict | None = Non
     import numpy as np
 
     voices = voices or {}
+    if len(prints) == 0:  # too little speech for one window: one speaker, unnamed
+        return Speakers(["A"], np.zeros((1, 256), dtype=np.float32), [False])
     present = {}
     for name, vector in voices.items():
         vector = _normalise(np.asarray(vector, dtype=np.float32)[None, :])[0]
