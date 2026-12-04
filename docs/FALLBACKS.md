@@ -63,3 +63,19 @@ Tested live on 2026-10-24 from a cloud machine with the research's public TikTok
 
 Every free site sees the link it is sent and has no contract or published terms. Krish's message above is the go-ahead
 for them; Apify, the only paid step, stays under the $5 cap.
+
+## Who spoke when: the speech kernels
+
+`content-watch transcribe` labels each word with a speaker by one of two kernels, chosen per run; neither falls back
+to the other silently.
+
+| Step | Default | Opt-in (`pip install sherpa-onnx`) |
+|---|---|---|
+| Where speech is | Whisper's word timings (`--vad words`) | Silero VAD (`--vad sherpa`) |
+| Who spoke when | a WeSpeaker print per 1.5 s window, grouped by k-means (`--diarizer windows`) | pyannote segmentation 3.0 and sherpa-onnx's clustering (`--diarizer sherpa`) |
+| Naming | an enrolled voice at 0.45 or closer over 3 windows | the same bar, matched to each sherpa speaker |
+
+Asking for a sherpa step where sherpa-onnx is not installed stops before any audio is heard, with the line to
+install it. `content-watch bench-speech` runs both diarizers on the same words so the default is chosen on Krish's
+own recordings (README, "The second speech kernel").
+

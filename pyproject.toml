@@ -34,6 +34,10 @@ watch = [
   "playwright",
   "truststore>=0.10",
 ]
+# The optional second speech kernel (content-watch transcribe --diarizer sherpa, bench-speech). Never required.
+speech = [
+  "sherpa-onnx>=2.0",
+]
 
 [project.scripts]
 video-compress = "video_compression.cli:entrypoint"

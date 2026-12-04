@@ -159,6 +159,23 @@ def speech_windows(words: list[dict], duration: float, *, window: float = WINDOW
     return spans
 
 
+def speech_windows_from_spans(speech: list[tuple[float, float]], duration: float, *, window: float = WINDOW,
+                              hop: float = HOP, min_cover: float = MIN_COVER) -> list[tuple[float, float]]:
+    """The same windows as speech_windows, with speech taken from a voice activity detector's spans (sherpa-onnx's
+    Silero VAD, `--vad sherpa`) instead of from Whisper's word timings."""
+    pieces = [{"start": a, "end": b} for start, end in speech for a, b in _pieces(start, end)]
+    return speech_windows(pieces, duration, window=window, hop=hop, min_cover=min_cover)
+
+
+def _pieces(start: float, end: float):
+    """A long span as pieces no longer than LONG_WORD, so speech_windows does not drop it as padding."""
+    while end - start > LONG_WORD:
+        yield start, start + LONG_WORD
+        start += LONG_WORD
+    if end > start:
+        yield start, end
+
+
 def window_prints(model: VoiceModel, samples, spans: list[tuple[float, float]]):
     chunks = [samples[int(a * SAMPLE_RATE): int(a * SAMPLE_RATE) + int(WINDOW * SAMPLE_RATE)] for a, _ in spans]
     return model.embed(chunks)
@@ -326,6 +343,77 @@ def turns(words: list[dict], labels: list[int], names: list[str]) -> list[dict]:
             out.append({"speaker": names[label], "start": round(word["start"], 2), "end": round(word["end"], 2),
                         "text": text})
     return out
+
+
+def label_words_by_segments(words: list[dict], segments: list[tuple[float, float, int]]) -> list[int]:
+    """The speaker of each word from diarized segments (start, end, speaker): the speaker whose segments overlap
+    the word most, or, for a word in no segment, the nearest segment's. Speakers are the segments' own indices."""
+    if not words:
+        return []
+    if not segments:
+        return [0] * len(words)
+    labels = []
+    for word in words:
+        overlap: dict[int, float] = {}
+        for start, end, speaker in segments:
+            shared = min(end, word["end"]) - max(start, word["start"])
+            if shared > 0:
+                overlap[speaker] = overlap.get(speaker, 0.0) + shared
+        if overlap:
+            labels.append(max(sorted(overlap), key=lambda speaker: overlap[speaker]))
+        else:
+            middle = (word["start"] + word["end"]) / 2
+            nearest = min(segments, key=lambda row: 0.0 if row[0] <= middle <= row[1]
+                          else min(abs(row[0] - middle), abs(row[1] - middle)))
+            labels.append(nearest[2])
+    return labels
+
+
+def name_segment_speakers(labels: list[int], spans: list[tuple[float, float]], prints, words: list[dict],
+                          voices: dict | None = None) -> tuple[list[int], Speakers]:
+    """Turn a diarizer's speaker indices into this module's Speakers: an enrolled voice really present names the
+    diarized speaker whose windows sound most like it (one name per speaker, at PRESENT or closer); the rest are
+    lettered in the order they first speak. Returns the labels renumbered to the Speakers' order."""
+    import numpy as np
+
+    order: list[int] = []
+    for label in labels:
+        if label not in order:
+            order.append(label)
+    if not order:
+        return [], Speakers(["A"], np.zeros((1, 256), dtype=np.float32), [False])
+    dims = prints.shape[1] if len(prints) else 256
+    centroids = np.zeros((len(order), dims), dtype=np.float32)
+    if len(prints) and spans:
+        starts = np.array([a for a, _ in spans])
+        ends = np.array([b for _, b in spans])
+        middles = np.array([(word["start"] + word["end"]) / 2 for word in words])
+        for slot, speaker in enumerate(order):
+            mine = middles[np.array(labels) == speaker]
+            inside = np.zeros(len(spans), dtype=bool)
+            for middle in mine:
+                inside |= (starts <= middle) & (ends >= middle)
+            if inside.any():
+                centroids[slot] = prints[inside].mean(axis=0)
+        centroids = _normalise(centroids)
+    names: list[str | None] = [None] * len(order)
+    enrolled = [False] * len(order)
+    for name, vector in (voices or {}).items():
+        vector = _normalise(np.asarray(vector, dtype=np.float32)[None, :])[0]
+        if len(prints) == 0 or int(((prints @ vector) >= PRESENT).sum()) < PRESENT_WINDOWS:
+            continue
+        similarity = centroids @ vector
+        for slot in np.argsort(-similarity):
+            if names[slot] is None and similarity[slot] >= PRESENT:
+                names[slot], enrolled[slot] = name, True
+                break
+    letters = iter("ABCDEFGHIJKLMNOPQRSTUVWXYZ")
+    names = [name if name is not None else next(letters) for name in names]
+    # Enrolled voices first, as find_speakers orders them.
+    ranked = sorted(range(len(order)), key=lambda slot: (not enrolled[slot], slot))
+    position = {order[slot]: rank for rank, slot in enumerate(ranked)}
+    return ([position[label] for label in labels],
+            Speakers([names[slot] for slot in ranked], centroids[ranked], [enrolled[slot] for slot in ranked]))
 
 
 def pitch_hz(samples, spans: list[tuple[float, float]], *, most: float = 90.0) -> float | None:

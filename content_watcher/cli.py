@@ -1,4 +1,4 @@
-"""content-watch: fetch, read, timeline, audio, transcribe, voice, watch and doctor."""
+"""content-watch: fetch, read, timeline, audio, transcribe, bench-speech, voice, watch and doctor."""
 
 from __future__ import annotations
 
@@ -120,6 +120,7 @@ def _transcribe(args: argparse.Namespace) -> int:
                 Path(args.path).expanduser().resolve(), Path(args.out).expanduser().resolve(), count=args.speakers,
                 voices=args.voice, use_voices=not args.no_voices, names=names, model=args.model,
                 language=args.language, beam_size=args.beam, batched=not args.sequential,
+                diarizer=args.diarizer, vad=args.vad,
             )
     except (ValueError, FileExistsError, RuntimeError) as exc:
         print(f"Failed: {exc}")
@@ -132,6 +133,25 @@ def _transcribe(args: argparse.Namespace) -> int:
         print(f"  {label}: {row['seconds']}s, {row['share']}%, pitch {row.get('pitch_hz') or '?'} Hz"
               + (" (enrolled voice)" if row["enrolled"] else ""))
     print(f"  {made.markdown}")
+    return 0
+
+
+def _bench_speech(args: argparse.Namespace) -> int:
+    """Both speech kernels on one local recording: prints the comparison and writes a local JSON report."""
+    from . import bench
+
+    try:
+        target, report = bench.bench(
+            Path(args.path).expanduser().resolve(), Path(args.out).expanduser().resolve(), count=args.speakers,
+            words_from=Path(args.words).expanduser().resolve() if args.words else None, model=args.model,
+            language=args.language,
+        )
+    except (ValueError, FileExistsError, RuntimeError) as exc:
+        print(f"Failed: {exc}")
+        return 2
+    for line in bench.summary(report):
+        print(line)
+    print(f"  {target}")
     return 0
 
 
@@ -256,7 +276,23 @@ def build_parser() -> argparse.ArgumentParser:
     talk.add_argument("--language", help="the language spoken, e.g. en (default: Whisper decides)")
     talk.add_argument("--beam", type=int, default=1, help="beam size (default 1; 5 is slower for little gain)")
     talk.add_argument("--sequential", action="store_true", help="one stretch at a time instead of batched")
+    talk.add_argument("--diarizer", choices=("windows", "sherpa"), default="windows",
+                      help="who spoke when: windows, the 1.5 s voice prints (default), or sherpa, sherpa-onnx's "
+                      "pyannote segmentation (optional: pip install sherpa-onnx)")
+    talk.add_argument("--vad", choices=("words", "sherpa"), default="words",
+                      help="where speech is: words, where Whisper heard words (default), or sherpa, Silero VAD")
     talk.set_defaults(func=_transcribe)
+
+    bench_speech = sub.add_parser("bench-speech", help="both speech kernels (1.5 s windows and sherpa-onnx) on one "
+                                  "local recording: agreement, time and real-time factor (local only)")
+    bench_speech.add_argument("path")
+    bench_speech.add_argument("--speakers", type=int, help="how many people speak, if known (default: worked out)")
+    bench_speech.add_argument("--out", default="transcripts")
+    bench_speech.add_argument("--words", metavar="JSON", help="take the words from a .transcript.json already "
+                              "made instead of hearing the recording again")
+    bench_speech.add_argument("--model", default="turbo", help="faster-whisper model when hearing (default turbo)")
+    bench_speech.add_argument("--language", help="the language spoken, e.g. en (default: Whisper decides)")
+    bench_speech.set_defaults(func=_bench_speech)
 
     voice = sub.add_parser("voice", help="enrolled voices that transcripts name (kept on this machine only)")
     voice.add_argument("action", choices=("add", "list", "remove"))
