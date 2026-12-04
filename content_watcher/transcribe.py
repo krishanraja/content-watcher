@@ -23,6 +23,68 @@ DEFAULT_MODEL = "turbo"
 DEFAULT_BEAM = audio.BEAM_SIZE
 DEFAULT_BATCHED = audio.BATCHED
 
+# The speech kernel: who spoke when, and where speech is. "windows" and "words" are the kernel measured on the
+# 4 December 2026 appointment; "sherpa" is the optional sherpa-onnx backend (read/sherpa.py), opt-in until
+# `content-watch bench-speech` on Krish's own recordings says it earns the default.
+DIARIZERS = ("windows", "sherpa")
+VADS = ("words", "sherpa")
+DEFAULT_DIARIZER = "windows"
+DEFAULT_VAD = "words"
+
+
+def check_kernel(diarizer: str, vad: str) -> None:
+    """Refuse an unknown kernel, and a sherpa one this Python cannot run, before any audio is heard."""
+    from .read import sherpa
+
+    if diarizer not in DIARIZERS:
+        raise ValueError(f"unknown diarizer {diarizer!r} (choose {', '.join(DIARIZERS)})")
+    if vad not in VADS:
+        raise ValueError(f"unknown vad {vad!r} (choose {', '.join(VADS)})")
+    if "sherpa" in (diarizer, vad) and not sherpa.available():
+        raise ValueError(sherpa.missing_reason())
+
+
+def label_speakers(samples, words: list[dict], duration: float, *, count: int | None = None,
+                   voices: dict | None = None, diarizer: str = DEFAULT_DIARIZER, vad: str = DEFAULT_VAD,
+                   voice_model=None, clock=time.monotonic) -> tuple[list[int], "speakers.Speakers", dict]:
+    """The speaker of each word, by the chosen kernel. Returns (labels, speakers, seconds each step took).
+
+    windows: voice prints over every 1.5 s window of speech, grouped by k-means (read/speakers.py).
+    sherpa: sherpa-onnx's pyannote segmentation and clustering find who spoke when; each word takes the speaker
+    its time overlaps, and the window prints are used only to name enrolled voices.
+    vad words: speech is where Whisper heard words. vad sherpa: speech is where Silero VAD hears it.
+    """
+    from .read import sherpa
+
+    check_kernel(diarizer, vad)
+    took: dict[str, float] = {}
+    began = clock()
+    if vad == "sherpa":
+        spans = speakers.speech_windows_from_spans(sherpa.vad(samples, threads=audio.threads()), duration)
+    else:
+        spans = speakers.speech_windows(words, duration)
+    took["speech"] = clock() - began
+    need_prints = diarizer == "windows" or bool(voices)
+    began = clock()
+    if need_prints:
+        model = voice_model or speakers.VoiceModel(threads=audio.threads())
+        prints = speakers.window_prints(model, samples, spans)
+    else:
+        import numpy as np
+
+        prints = np.zeros((0, 256), dtype=np.float32)
+    took["prints"] = clock() - began
+    began = clock()
+    if diarizer == "sherpa":
+        segments = sherpa.diarize(samples, count=count, threads=audio.threads())
+        raw = speakers.label_words_by_segments(words, segments)
+        labels, found = speakers.name_segment_speakers(raw, spans, prints, words, voices)
+    else:
+        found = speakers.find_speakers(prints, count=count, voices=voices)
+        labels = speakers.label_words(words, spans, prints, found)
+    took["speakers"] = clock() - began
+    return labels, found, {step: round(seconds, 2) for step, seconds in took.items()}
+
 
 @dataclass
 class Transcript:
@@ -46,7 +108,9 @@ def render(data: dict, names: dict[str, str] | None = None) -> str:
 
     lines = [f"# Transcript: {data['source']}", ""]
     lines.append(f"Recording: `{data['source']}`, {_clock(data['duration'])} long. Transcribed {data['made']} on this "
-                 f"machine with Whisper {data['model']} and local voice prints; nothing was uploaded.")
+                 f"machine with Whisper {data['model']} and "
+                 f"{'sherpa-onnx diarization' if data.get('diarizer') == 'sherpa' else 'local voice prints'}; "
+                 "nothing was uploaded.")
     lines.append(f"Took {_clock(data['took_seconds'])} ({data['realtime']}x real time).")
     lines += ["", "| Speaker | Talk time | Share | Voice pitch | How named |", "|---|---|---|---|---|"]
     for row in data["speakers"]:
@@ -79,10 +143,13 @@ def relabel(data_path: Path, names: dict[str, str]) -> Transcript:
 def transcribe(path: Path, out: Path, *, count: int | None = None, voices: list[str] | None = None,
                use_voices: bool = True, names: dict[str, str] | None = None, model: str = DEFAULT_MODEL,
                language: str | None = None, beam_size: int = DEFAULT_BEAM, batched: bool = DEFAULT_BATCHED,
-               say=print) -> Transcript:
+               diarizer: str = DEFAULT_DIARIZER, vad: str = DEFAULT_VAD, say=print) -> Transcript:
     """Transcribe one recording with speakers. Writes <stem>.transcript.md and .transcript.json into `out`;
-    an existing transcript is never overwritten."""
+    an existing transcript is never overwritten. `diarizer` and `vad` choose the speech kernel (see
+    label_speakers); the defaults are the 1.5 s window voice prints over Whisper's words."""
     import numpy as np
+
+    check_kernel(diarizer, vad)
 
     out.mkdir(parents=True, exist_ok=True)
     markdown, data_path = out / f"{path.stem}.transcript.md", out / f"{path.stem}.transcript.json"
@@ -102,11 +169,8 @@ def transcribe(path: Path, out: Path, *, count: int | None = None, voices: list[
     words = heard.words
     say(f"  {len(words)} words in {_clock(time.monotonic() - began)}. Telling the voices apart...")
     enrolled = speakers.load_voices(voices) if use_voices else {}
-    spans = speakers.speech_windows(words, duration)
-    model_voice = speakers.VoiceModel(threads=audio.threads())
-    prints = speakers.window_prints(model_voice, samples, spans)
-    found = speakers.find_speakers(prints, count=count, voices=enrolled)
-    labels = speakers.label_words(words, spans, prints, found)
+    labels, found, _ = label_speakers(samples, words, duration, count=count, voices=enrolled, diarizer=diarizer,
+                                      vad=vad)
     spoken = speakers.turns(words, labels, found.names)
     took = time.monotonic() - began
     rows = []
@@ -121,7 +185,7 @@ def transcribe(path: Path, out: Path, *, count: int | None = None, voices: list[
     data = {
         "source": path.name, "duration": round(duration, 2), "made": date.today().isoformat(),
         "model": model, "beam_size": beam_size, "batched": batched, "language": heard.language,
-        "speaker_model": speakers.MODEL_NAME, "took_seconds": round(took, 1),
+        "speaker_model": speakers.MODEL_NAME, "diarizer": diarizer, "vad": vad, "took_seconds": round(took, 1),
         "realtime": round(duration / max(took, 1e-9), 1), "enrolled": [row["label"] for row in rows if row["enrolled"]],
         "names": names or {}, "speakers": rows, "turns": spoken, "words": words,
     }

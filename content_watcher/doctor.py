@@ -161,6 +161,11 @@ def checks(config: Config) -> list[dict]:
         (f"onnxruntime {onnx}, model " + ("present" if model.is_file() else "fetched (26 MB) on first use")
          + f", {len(voices)} enrolled voice(s)") if onnx else "missing: comes with faster-whisper",
         "who said what (content-watch transcribe)")
+    sherpa_version = _module_version("sherpa_onnx")
+    add("sherpa-onnx", bool(sherpa_version),
+        f"sherpa-onnx {sherpa_version} (opt-in: --diarizer sherpa, --vad sherpa, bench-speech)" if sherpa_version
+        else "not installed (optional: pip install sherpa-onnx)",
+        "the optional second speech kernel (content-watch bench-speech)")
     add("engine_rev", True, ENGINE_REV, "the reading format")
     return rows
 

@@ -97,6 +97,40 @@ python3 -m venv ~/.local/share/content-watcher-venv
 Set `HF_HUB_CACHE` to the Windows model cache (`.cache/huggingface/hub` in the Windows home, under `/mnt/c`) to reuse the models Windows already fetched (loading
 across `/mnt/c` adds about 30 s), or leave it unset to fetch them once into WSL.
 
+### The second speech kernel: sherpa-onnx, opt-in, and the bench that decides
+
+Who spoke when is worked out by one of two kernels. The default is the one above: a voice print for every 1.5 s
+window of speech, grouped by k-means. The second is [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx)
+(Apache-2.0): pyannote segmentation 3.0 finds where each voice speaks, overlaps and short replies included, and
+the same WeSpeaker network clusters them. It is optional and never required: nothing changes unless it is asked for.
+
+```sh
+pip install sherpa-onnx              # or: pip install -e ".[watch,speech]"
+content-watch bench-speech appointment.m4a --speakers 3 --out transcripts
+content-watch bench-speech appointment.m4a --speakers 3 --words transcripts/appointment.transcript.json
+content-watch transcribe appointment.m4a --speakers 3 --diarizer sherpa      # once the bench says it earns it
+content-watch transcribe appointment.m4a --speakers 3 --vad sherpa          # Silero VAD finds the speech instead of Whisper's words
+```
+
+- `bench-speech` hears the recording once (or takes the words from a `.transcript.json` already made, so nothing
+  is heard again), runs both kernels on the same words and prints, for each, the speakers and turns it found, the
+  seconds it took and its real-time factor (seconds taken per second of audio: under 1 is faster than real time).
+  Then how far they agree: the share of words and of speech time under the same speaker once the letters are
+  matched up, and how many speaker changes land within 1 s of each other.
+- It writes `<name>.speech-bench.json` beside the transcripts, with the longest stretches where the two disagree
+  (time, words, and who each kernel put them under) to listen to. The terminal shows numbers only. Nothing is
+  filed, reported or uploaded, an existing report is never overwritten, and no enrolled voice is used, so the
+  comparison is of the kernels alone.
+- With `--diarizer sherpa`, an enrolled voice is still named: each sherpa speaker is matched to the enrolled voice
+  its windows sound most like, at the same 0.45 bar over 3 windows.
+- Three models are fetched once into `<settings>/models/sherpa/` from sherpa-onnx's GitHub releases and checked
+  against digests read on 4 December 2026: pyannote segmentation 3.0 (MIT, 5.9 MB inside a 7 MB archive), WeSpeaker
+  ResNet34-LM in sherpa-onnx's packaging (26 MB) and Silero VAD (MIT, 0.6 MB). `content-watch doctor` shows
+  whether sherpa-onnx is installed.
+- Agreement is not accuracy: where the two differ, listen to the stretches in the report, or score both against a
+  hand-checked transcript. It has run end to end in a cloud container on synthetic voices only; no real recording
+  has been benched yet, so nothing here says which kernel is better.
+
 ## Role in the brain
 
 Content Watcher is the fleet's senses: the perception layer that turns what Krish sees into measured text, with no model
