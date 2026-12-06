@@ -42,8 +42,8 @@ class LayoutTests(unittest.TestCase):
     def test_own_copy_matches_the_reference_shape(self):
         data = json.loads((ROOT / "config" / "studio.json").read_text(encoding="utf-8"))
         self.assertEqual(data["local_roots"], {
-            "repos": DEV + "makeyourmindup\\{repo}",
-            "worktrees": DEV + "makeyourmindup\\.worktrees\\{repo}\\{branch}",
+            "repos": DEV + "{repo}",
+            "worktrees": DEV + "{repo}\\.wt\\{branch}",
             "runtime": "%LOCALAPPDATA%\\makeyourmindup\\",
         })
 
