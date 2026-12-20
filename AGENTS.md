@@ -1,6 +1,6 @@
 # Content Watcher and the Video Compression Engine
 
-This repository is `krishanraja/content-watcher` (renamed from `video-compression` on 2026-10-24). It holds two things: Content Watcher (package `content_watcher`, command `content-watch`) and the Video Compression Engine (package `video_compression`, command `video-compress`, repository skill `.agents/skills/video-compression`). `NOW.md` says where each stands.
+Krish renamed video-compression to content-watcher on 24 October 2026. See `NOW.md` for both local tools, `content_watcher` (`content-watch`) and `video_compression` (`video-compress`).
 
 <!-- north-star:start -->
 ## North Star: read it first, every session
@@ -14,7 +14,7 @@ This repository's North Star is [`docs/NORTH_STAR.md`](docs/NORTH_STAR.md): an a
 - Only Krish changes it.
 <!-- north-star:end -->
 
-**The content-watcher build (Krish, 2026-10-24).** This repository was renamed from video-compression to content-watcher, and Krish asked for it to be built out in full: fetching posts from TikTok, Instagram, YouTube and LinkedIn from a link he pastes, and reading any video, carousel or post into text on his own machine. That build is merged and installed on both of his home computers (`NOW.md` has what is verified and what is next). Before any work on it, read [`docs/BRIEF.md`](docs/BRIEF.md), which starts with three decisions only he makes: D1, D2 and D3 (the North Star, answered 2026-11-14) are all in [`docs/DECISIONS.md`](docs/DECISIONS.md). The chains the code runs are in [`docs/FALLBACKS.md`](docs/FALLBACKS.md).
+Content Watcher reads TikTok, Instagram, YouTube and LinkedIn posts, videos and carousels locally from pasted links. It is installed on both home computers. Before working on it, read `docs/BRIEF.md`. Krish owns D1 to D3 in `docs/DECISIONS.md`, including the North Star set on 14 November 2026. See `docs/FALLBACKS.md` for retrieval chains.
 
 When a user asks to compress a video, including the phrase "Need to compress a video", use the repository skill at `.agents/skills/video-compression/SKILL.md`.
 
@@ -24,7 +24,7 @@ When Krish hands over a recording of people talking to transcribe (an appointmen
 
 On Krish's Snapdragon laptop (hostname Lorimer) run `transcribe` in WSL, never in Windows Python: every Windows Python there is x64 under emulation, several times slower for Whisper. It is installed in WSL Ubuntu (2026-12-04, Krish's yes) at `/home/krish/.local/share/content-watcher-venv`, editable from the same clone as the Windows watcher, with `content-watch` on WSL's PATH, the turbo model cached inside WSL and his voice enrolled. WSL starts in the current Windows folder, so `cd` to the recording's folder first and give the file by name. From PowerShell: `wsl -d Ubuntu --exec bash -lc 'content-watch transcribe "<recording>.m4a" --speakers N --out transcripts'`. From Git Bash, the same with `MSYS_NO_PATHCONV=1` in front, or Git Bash rewrites Linux paths; `--exec` matters in both, as without it WSL's default shell expands any `$` before bash sees it. Measured: 8 minutes of the 4 December appointment in 3 min 19 s, Krish named on his own lines. To compare the default 1.5 s window speakers with the optional sherpa-onnx kernel on the same recording, run `content-watch bench-speech <file> --speakers N` (with `--words <file>.transcript.json` to skip hearing it again); it is local only too, and `transcribe --diarizer sherpa` stays opt-in until Krish picks a kernel from its numbers.
 
-The user-facing workflow is more important than code changes. Do not edit the compression engine (`video_compression/`) unless the user asks to change the engine itself; Krish has asked for `content_watcher/` to be built out. For an ordinary compression request, guide the user in chat, run the local CLI, verify every output, and return clickable absolute paths.
+Build out `content_watcher/` as requested. Edit `video_compression/` only on explicit request. For compression, guide the user in chat, run the local CLI, verify every output and return clickable absolute paths.
 
 The engine is local-first. Never upload media, delete the source, overwrite an existing output, or download a remote file without the user's applicable authorization. Let the host handle its own file-access approval. Do not repeatedly ask for chat confirmation after the user has supplied the inputs and requested execution.
 
@@ -117,3 +117,9 @@ authoritative for reading; the repository is authoritative for what is correct. 
 
 **This repository's own rules:** `AGENTS.md`, `docs/BRIEF.md`
 <!-- krish-canon:end -->
+
+<!-- krish-repo-admin:start brain=2463561c00cb sha=0cc207a2c492 -->
+## Administer this repository
+
+Use `docs/HARNESS_CONTEXT.md` for the owning workflow, source of truth and checks. Preserve the goal and accepted decisions when a revision changes one part; explain material trade-offs. Verify the downstream result. Record corrections and observed outcomes through the existing capture path. Experimental results retain their conditions; inferred requirements remain proposals.
+<!-- krish-repo-admin:end -->
