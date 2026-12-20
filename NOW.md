@@ -1,7 +1,7 @@
 ---
 repo: krishanraja/content-watcher
 product: Content Watcher
-as_of: 2026-12-06
+as_of: 2026-12-20
 head: ef7b665
 lifecycle: beta
 production_url: none
@@ -24,12 +24,13 @@ Krish, and the systems that learn his taste. Posts he saves all day reach the co
 
 Its readings feed the content engine, which is a makeyourmindup product, not a Mindmake one (Ruling, Krish, 2026-10-28: "content-engine, which is not a mindmake product, it's a makeyourmindup product"). The heading above is the fleet's own wording, and it changes only through the docs steward.
 
-## Where it is right now (as of 2026-12-06)
+## Where it is right now (as of 2026-12-20)
 
 <!-- north-star-state {"week_of":"2026-11-09","week_target":100,"current":60,"current_as_of":"2026-11-19","current_source":"Control Center content_watch_requests joined to content_reads on read_id: links pasted this ISO week, at least 15 minutes old, read within 15 minutes of the paste, read by Control Center","urgency":3,"urgency_reason":"at 60% of this week's target"} --> **North Star number: U3, well behind.** Share of links he pastes that become a card with a full reading within 15 minutes, with no manual step: 60%, against 100% this week. Two experiments a week, growth output doubled.
 
 Lifecycle: beta. Content Watcher is built, merged and installed on both home computers, and pasted links are followed end to end: 18 of 23 requests in `content_watch_requests` reached `read` between 27 October and 12 November (Supabase, read-only count, 2026-11-14). The Video Compression Engine is published and unchanged since 2026-09-15 (`git log -- video_compression`). The detail is in `README.md`.
 
+- The operating guide now fits alongside both local tool workflows without increasing startup context. (2026-12-20)
 - C:\Users\krish\dev was flattened to dev\<repo> (mirrors GitHub; worktrees in <repo>\.wt, non-repo material in dev\_workspace, tools in dev\_vendor); this repo's live paths, config roots and the tests that pin them now point there. (2026-12-06)
 - The private local speech kernel has an optional sherpa-onnx backend (`transcribe --diarizer sherpa`, `--vad sherpa`; `pip install sherpa-onnx`, never required, defaults unchanged) and `content-watch bench-speech <file> --speakers N`, which runs both diarizers on the same words and writes a local report of speakers, turns, seconds, real-time factor and agreement; nothing is filed, reported or uploaded. (2026-12-04)
 - Krish said yes to pulling and to WSL (2026-12-04): the laptop's watcher had already fast-forwarded itself to main, the worker's installed copy was 28 commits behind and was pulled by hand (its service has run clean every minute since), and `content-watch` is installed natively in WSL Ubuntu on the laptop with the turbo model cached inside WSL and Krish's voice enrolled, where 8 minutes of the appointment took 3 min 19 s with him named on his own lines. AGENTS.md says how to call it. Tests: 221 on the worker, all pass, 5 skipped. (2026-12-04)
@@ -51,13 +52,13 @@ Each change, newest first, is in `docs/history/NOW-changes.md` (moved there verb
 
 ## What is next and what is waiting on Krish
 
-- Next (2026-12-06): none for this repo; KrishRepoHygiene (every 2h) keeps the clone current and registered in Codex and Claude.
+- Next (2026-12-20): Verify that the repository administration publisher sees no pending changes.
 - **D1 answered** (2026-10-24, "Yes to Drive filing"): fetched media files into his two Drive folders. **D2 answered** ("Apify with $5 cap"). Both are in `docs/DECISIONS.md`.
 - **Proved live on 28 October (head `2348567`):** on Surface a pasted Instagram reel, queued again at 08:27:43 UTC, was claimed, fetched, read with its words and reported by 08:29:09, with its one filed copy reused and nothing added to Drive. The YouTube file Krish shared, dropped in Content Inspo at 08:27:29, was read at 08:31:09 (140 s, words heard, 8 shots). Both computers run this head; neither holds a Firefox Instagram session (`session.instagram.none`), so an age-restricted post goes to the paid downloader, through the engine when a machine has no key of its own. content-engine's recordings pass now runs every console task of his with no window (Lorimer 7 of 7; Surface 4, with 3 installed with admin rights waiting on one admin run).
 - Checkpoint still open (brief section 10 step 2): read one real saved video from his Inspiration folder and compare its `read.md` token count with the taste ledger's eight 512px frames. Needs the home computer or his go-ahead to read one Drive file.
 - **W3.2 stills folder** (Krish's default, 2026-10-29): Drive > Ventures > Active Ventures > makeyourmindup > 4 Growth > Machine stills, id `1ryqrwjUloZwlKjn8UroVb6buwKIAPvwf`. A machine whose synced Drive has it files the stills there; inspirationhouse reads it by that id.
 - Measure the North Star number and record it on the first line under "Where it is right now".
-- North Star check (2026-12-06): holds.
+- North Star check (2026-12-20): holds.
 
 ## Read next
 
