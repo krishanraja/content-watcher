@@ -1,11 +1,14 @@
 # Content Watcher
 
 Anything Krish points at, a link to a post or a file he drops, becomes a full text reading on his own machine, with no
-model watching it. Its readings feed the content engine, which is a makeyourmindup product, not a Mindmake one. This
+model watching it, and a card that asks why they like it. The number this repository is judged on is the share of links
+Krish pastes that get there within 15 minutes with no manual step: the target is in [`docs/NORTH_STAR.md`](docs/NORTH_STAR.md),
+the latest reading and the gap in [`NOW.md`](NOW.md). Work that makes a pasted link arrive faster or fail less comes first.
+
+Its readings feed the content engine, which is a makeyourmindup product, not a Mindmake one. This
 repository, `krishanraja/content-watcher` (renamed from `video-compression` on 2026-10-24), holds two things: Content
 Watcher (package `content_watcher`, command `content-watch`) and the Video Compression Engine below (package
-`video_compression`, command `video-compress`). His own recordings need both. Where each stands right now:
-[`NOW.md`](NOW.md).
+`video_compression`, command `video-compress`). His own recordings need both.
 
 In Krish's AI second brain this is an engine, not a brain structure or a consultant: the eyes and ears. It serves the
 job of using what is around him better, turning what inspires him on his phone into a style vocabulary the rest of the
@@ -20,14 +23,14 @@ content-watch read path/to/video.mp4 --out readings      # read.json + read.md, 
 content-watch fetch "https://www.tiktok.com/@a/video/1" --out fetched
 content-watch timeline path/to/recording.mp4 --profile ux   # stills with what was said and shown at each; local only
 content-watch audio path/to/video.mp4                        # the audio track as its own file, ffmpeg only, no AI (--format wav --speech for Whisper)
-content-watch transcribe path/to/appointment.m4a --speakers 3   # a conversation with who said what; local only
+content-watch transcribe path/to/recording.m4a --speakers 3   # a conversation with who said what; local only
 content-watch voice add Krish path/to/recording.m4a --part 22:44-22:47   # enrol a voice once; transcripts name it after
 content-watch watch --once          # claim pasted links, fetch, file, read, report; then read new drops
 ```
 
 - What a reading holds: [`docs/READ_FORMAT.md`](docs/READ_FORMAT.md).
-- Every video reading carries a timeline of stills; a narrated feedback recording gets one on its own with the `ux-feedback` skill (`.agents/skills/ux-feedback/SKILL.md`), which never reaches inspirationhouse.
-- How the home computers reach the system: [`docs/WATCH_API.md`](docs/WATCH_API.md).
+- Every video reading carries a timeline of stills; a narrated feedback recording gets one on its own with the `ux-feedback` skill (`.agents/skills/ux-feedback/SKILL.md`), which never reaches taste-engine.
+- How the worker and the home computers reach the system: [`docs/WATCH_API.md`](docs/WATCH_API.md).
 - The build brief and the decisions only Krish makes: [`docs/BRIEF.md`](docs/BRIEF.md), [`docs/DECISIONS.md`](docs/DECISIONS.md).
 - Every way the watcher tries to get a post, per platform: [`docs/FALLBACKS.md`](docs/FALLBACKS.md); the research behind it: [`docs/FETCH_METHODS.md`](docs/FETCH_METHODS.md).
 - Install on a Windows home computer (checks first, installs nothing if a piece is missing):
@@ -44,15 +47,15 @@ stay as they are: both home computers find them by name (`NOW.md`, 2026-10-28).
 
 ## Transcribing a conversation
 
-A recording of people talking (an appointment, a meeting, a call) becomes `<name>.transcript.md` and
+A recording of people talking (an interview, a meeting, a call) becomes `<name>.transcript.md` and
 `<name>.transcript.json`, with each line under the person who said it. Whisper hears the words; a 26 MB speaker
 model (WeSpeaker ResNet34, ONNX, fetched once into the settings folder and checked against its digest) tells the
 voices apart. Nothing is uploaded, filed or reported, and no language model is involved.
 
 ```sh
-content-watch transcribe appointment.m4a --speakers 3 --language en --out transcripts
-content-watch transcribe --relabel transcripts/appointment.transcript.json --name A=Mum --name B=Doctor
-content-watch voice add Krish appointment.m4a --part 22:44-22:47 --part 22:48-22:50   # once; named from then on
+content-watch transcribe recording.m4a --speakers 3 --language en --out transcripts
+content-watch transcribe --relabel transcripts/recording.transcript.json --name A=Alex --name B=Sam
+content-watch voice add Krish recording.m4a --part 22:44-22:47 --part 22:48-22:50   # once; named from then on
 content-watch voice list
 ```
 
@@ -65,7 +68,7 @@ content-watch voice list
 - Check short lines. Voices are told apart by sound alone, and a one-word reply between two other voices is the
   likeliest to land on the wrong person.
 
-**How long it takes.** Measured on 4 December 2026 on 120 s of a 24 minute GP appointment, against a hand-checked
+**How long it takes.** Measured on 4 December 2026 on 120 s of a 24 minute conversation, against a hand-checked
 transcript (Krish's Snapdragon X Elite laptop, 12 cores, Linux ARM64 in WSL):
 
 | Whisper setting | Speed | Word error |
@@ -76,7 +79,7 @@ transcript (Krish's Snapdragon X Elite laptop, 12 cores, Linux ARM64 in WSL):
 | small, beam 5, one stretch at a time (the `read` default before this change) | 0.7x real time | 41% |
 | turbo, beam 5, one stretch at a time (what the session that prompted this used) | 0.5x real time | 33% |
 
-The whole 24 minute appointment, end to end in WSL with one voice enrolled, took 7 min 24 s (3.2x real time;
+The whole 24 minute recording, end to end in WSL with one voice enrolled, took 7 min 24 s (3.2x real time;
 hearing 5 min 28 s, the rest telling voices apart), against more than 30 minutes by hand-assembled scripts the same
 day. 88% of its words sat under the same speaker as the hand-checked transcript, and the enrolled voice was named on
 all four of the lines that were his. The misses are short replies inside another person's turn ("Why not?",
@@ -106,10 +109,10 @@ the same WeSpeaker network clusters them. It is optional and never required: not
 
 ```sh
 pip install sherpa-onnx              # or: pip install -e ".[watch,speech]"
-content-watch bench-speech appointment.m4a --speakers 3 --out transcripts
-content-watch bench-speech appointment.m4a --speakers 3 --words transcripts/appointment.transcript.json
-content-watch transcribe appointment.m4a --speakers 3 --diarizer sherpa      # once the bench says it earns it
-content-watch transcribe appointment.m4a --speakers 3 --vad sherpa          # Silero VAD finds the speech instead of Whisper's words
+content-watch bench-speech recording.m4a --speakers 3 --out transcripts
+content-watch bench-speech recording.m4a --speakers 3 --words transcripts/recording.transcript.json
+content-watch transcribe recording.m4a --speakers 3 --diarizer sherpa      # once the bench says it earns it
+content-watch transcribe recording.m4a --speakers 3 --vad sherpa          # Silero VAD finds the speech instead of Whisper's words
 ```
 
 - `bench-speech` hears the recording once (or takes the words from a `.transcript.json` already made, so nothing
@@ -142,7 +145,7 @@ framing), and those become evidence for his taste ledger and material for the we
 style references `ve pace` measures a cut against is a further step, not built yet. It holds two mirrors up as well: his own raw recordings, read the same way and cut
 into clips, and his UX-feedback videos, turned into stills with what he said at each.
 
-The neighbours it feeds are taste-engine (inspirationhouse), content-engine and music-watcher, each listed with what it
+The neighbours it feeds are taste-engine (once called inspirationhouse), content-engine and music-watcher, each listed with what it
 relies on below. humour-engine and divergence-engine could read the same text; those routes are proposals that belong to
 those repositories, not something this one calls.
 
@@ -153,7 +156,7 @@ Each consumer below depends on exact fields or commands. A change to any of them
 
 | Consumer | What it reads | What it relies on |
 |---|---|---|
-| taste-engine (inspirationhouse): card tagging, `understand` and `links` | the `content_reads` row | `read_md` and `read.post`, `read.heard`, `read.words_text` (always present); `read.machine_stills.items[].still_sha256`; a request's `read_id` and the filed media's sha256, which link a card to its reading |
+| taste-engine: card tagging, `understand` and `links` | the `content_reads` row | `read_md` and `read.post`, `read.heard`, `read.words_text` (always present); `read.machine_stills.items[].still_sha256`; a request's `read_id` and the filed media's sha256, which link a card to its reading |
 | Control Center's North Star reader (`READERS['content-watcher']` in control-center `api/_northStarRefresh.ts`) | `content_watch_requests` joined to `content_reads` | `status: read` and `read_id` set by the report, and the reading's `created_at` within 15 minutes of `requested_at` |
 | content-engine: week options for plan-week and the Inspiration candidates | `content_reads` | `id`, `sha256`, `source_url`, `platform`, `shape`, `read_md` |
 | content-engine's UX-feedback lane (`apps/control-plane/api/ux-feedback/`) | what `content_watcher/feedback.py` uploads to Ventures > Bugs & Issues > venture | the stills and `feedback.md` written by `timeline --profile ux` |

@@ -1,9 +1,9 @@
 # The watch API (content-engine routes this machine calls)
 
 Status: Current as designed on 2026-10-24; the routes are built in krishanraja/content-engine `apps/control-plane`
-and recorded as merged there (content-engine #161, 2026-10-24, per `NOW.md`; not re-read from this repository). No
-live call from a home computer has reached them yet. The client side is `content_watcher/engine.py`. The home
-computers hold only the engine key and reach the system through these three routes. Every call is `POST`, JSON, with
+and recorded as merged there (content-engine #161, 2026-10-24). They have been used live: 20 pasted Instagram and YouTube posts had been claimed and
+reported through them when counted on 2026-12-21. The client side is `content_watcher/engine.py`. The worker and
+the home computers hold the engine key and reach the system through these routes. Every call is `POST`, JSON, with
 `Authorization: Bearer <engine key>`.
 
 ## `POST /api/watch/claim`
@@ -37,8 +37,9 @@ Krish, 2026-10-28: "yes build the cloud backup". The same package runs on GitHub
 (content-engine `.github/workflows/watch-cloud.yml`), with `filing: "engine"` because it has no synced Drive folder.
 
 - `GET /api/watch/claim?machine=NAME`: `{ "waiting": n }`, how many requests this machine could claim now, claiming
-  none. A machine whose name starts with `cloud` may claim a request only once it has waited 15 minutes, so the home
-  computers get it first.
+  none. Since 2026-11-15 the worker (`cloud-vps`) claims first. The home computers wait 15 minutes, except for a
+  YouTube link, which they take at once; any other `cloud` machine, `cloud-gh` included, also waits 15 minutes
+  (content-engine `apps/control-plane/api/watch/_watch.ts`, `claimableNow`).
 - `POST /api/watch/upload` with `{ "id", "machine", "folder", "name", "sha256", "bytes", "mime" }`, only from a
   `cloud` machine holding the request's claim. The engine checks the folder for the name and its `_v2`..`_v9` names
   first: the same sha256 answers `{ "exists": true, "name" }`; otherwise it opens a resumable Drive upload session as

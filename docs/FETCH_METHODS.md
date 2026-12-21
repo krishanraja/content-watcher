@@ -25,8 +25,8 @@ the run. No step was run against a post he saved; the live tests that were run a
 > - The code sends no `videoKvStoreIdOrName` on TikTok's Apify run, so no named store is left on his Apify account.
 >   Whether the actor then keeps the files in the run's own store (open question 6 below) has not been tested.
 > - Firecrawl, Gemini, ScrapeCreators and Supadata steps are not built.
-> - The YouTube and LinkedIn chains described here are built (#4) and covered by fixture tests; no fetch of either has
->   run on a home computer yet.
+> - The YouTube and LinkedIn chains described here are built (#4) and covered by fixture tests. YouTube has since run
+>   live on the home computers (11 of 11 pasted links read, counted 2026-12-21); no LinkedIn link has been pasted yet.
 
 ## Across all five
 

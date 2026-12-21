@@ -14,11 +14,11 @@ This repository's North Star is [`docs/NORTH_STAR.md`](docs/NORTH_STAR.md): an a
 - Only Krish changes it.
 <!-- north-star:end -->
 
-Content Watcher reads TikTok, Instagram, YouTube and LinkedIn posts, videos and carousels locally from pasted links. It is installed on both home computers. Before working on it, read `docs/BRIEF.md`. Krish owns D1 to D3 in `docs/DECISIONS.md`, including the North Star set on 14 November 2026. See `docs/FALLBACKS.md` for retrieval chains.
+Content Watcher reads TikTok, Instagram, YouTube and LinkedIn posts, videos and carousels locally from pasted links. It runs on the worker first and on both home computers as backup. Before working on it, read `docs/BRIEF.md`. Krish owns D1 to D3 in `docs/DECISIONS.md`, including the North Star set on 14 November 2026. See `docs/FALLBACKS.md` for retrieval chains.
 
 When a user asks to compress a video, including the phrase "Need to compress a video", use the repository skill at `.agents/skills/video-compression/SKILL.md`.
 
-When Krish hands over a recording of himself giving feedback on a product ("UX feedback", "feedback video"), use the repository skill at `.agents/skills/ux-feedback/SKILL.md`. It runs `content-watch timeline --profile ux` locally and never reaches inspirationhouse, the engine or Drive. Every video the watcher reads also carries a timeline (`docs/READ_FORMAT.md`, "The timeline").
+When Krish hands over a recording of himself giving feedback on a product ("UX feedback", "feedback video"), use the repository skill at `.agents/skills/ux-feedback/SKILL.md`. It runs `content-watch timeline --profile ux` locally and never reaches taste-engine, the engine or Drive. Every video the watcher reads also carries a timeline (`docs/READ_FORMAT.md`, "The timeline").
 
 When Krish hands over a recording of people talking to transcribe (an appointment, a meeting, a call), run `content-watch transcribe <file> --speakers N` and give him the `.transcript.md` path; README "Transcribing a conversation" has the steps and how long it takes, so say the expected time before you start. It is local only: nothing is filed, reported or uploaded. Run it where the file is rather than on the worker: a private recording then stays on one machine, and the laptop's 12 cores are three times the worker's 4. Enrolled voices (`content-watch voice list`) are named automatically; lettered speakers are renamed afterwards with `--relabel <file>.transcript.json --name A=Mum`, which hears nothing again.
 

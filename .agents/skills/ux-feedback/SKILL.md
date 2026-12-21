@@ -1,6 +1,6 @@
 ---
 name: ux-feedback
-description: Turn a recording of Krish narrating his way through a product (a screen recording with his voice) into timestamped stills, each with what he said and what was on screen, plus the friction, confusion, expectation and delight he voiced. Use when he hands over a feedback recording, says "UX feedback", "feedback video" or "I recorded myself using it". Local only; it never touches inspirationhouse, the engine or Drive. Not for reels or inspiration (those go through the watcher).
+description: Turn a recording of Krish narrating his way through a product (a screen recording with his voice) into timestamped stills, each with what he said and what was on screen, plus the friction, confusion, expectation and delight he voiced. Use when he hands over a feedback recording, says "UX feedback", "feedback video" or "I recorded myself using it". Local only; it never touches taste-engine, the engine or Drive. Not for reels or inspiration (those go through the watcher).
 ---
 
 # UX feedback recording
@@ -44,4 +44,4 @@ over in a session instead.
 ## Keep it separate
 
 Do not run `content-watch read` or `watch` on a feedback recording, and do not put it in the Production Inspo or
-Content Inspo folders: both send readings to inspirationhouse.
+Content Inspo folders: both send readings to taste-engine.
