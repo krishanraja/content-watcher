@@ -23,7 +23,7 @@ content-watch read path/to/video.mp4 --out readings      # read.json + read.md, 
 content-watch fetch "https://www.tiktok.com/@a/video/1" --out fetched
 content-watch timeline path/to/recording.mp4 --profile ux   # stills with what was said and shown at each; local only
 content-watch audio path/to/video.mp4                        # the audio track as its own file, ffmpeg only, no AI (--format wav --speech for Whisper)
-content-watch transcribe path/to/appointment.m4a --speakers 3   # a conversation with who said what; local only
+content-watch transcribe path/to/recording.m4a --speakers 3   # a conversation with who said what; local only
 content-watch voice add Krish path/to/recording.m4a --part 22:44-22:47   # enrol a voice once; transcripts name it after
 content-watch watch --once          # claim pasted links, fetch, file, read, report; then read new drops
 ```
@@ -47,15 +47,15 @@ stay as they are: both home computers find them by name (`NOW.md`, 2026-10-28).
 
 ## Transcribing a conversation
 
-A recording of people talking (an appointment, a meeting, a call) becomes `<name>.transcript.md` and
+A recording of people talking (an interview, a meeting, a call) becomes `<name>.transcript.md` and
 `<name>.transcript.json`, with each line under the person who said it. Whisper hears the words; a 26 MB speaker
 model (WeSpeaker ResNet34, ONNX, fetched once into the settings folder and checked against its digest) tells the
 voices apart. Nothing is uploaded, filed or reported, and no language model is involved.
 
 ```sh
-content-watch transcribe appointment.m4a --speakers 3 --language en --out transcripts
-content-watch transcribe --relabel transcripts/appointment.transcript.json --name A=Mum --name B=Doctor
-content-watch voice add Krish appointment.m4a --part 22:44-22:47 --part 22:48-22:50   # once; named from then on
+content-watch transcribe recording.m4a --speakers 3 --language en --out transcripts
+content-watch transcribe --relabel transcripts/recording.transcript.json --name A=Alex --name B=Sam
+content-watch voice add Krish recording.m4a --part 22:44-22:47 --part 22:48-22:50   # once; named from then on
 content-watch voice list
 ```
 
@@ -79,7 +79,7 @@ transcript (Krish's Snapdragon X Elite laptop, 12 cores, Linux ARM64 in WSL):
 | small, beam 5, one stretch at a time (the `read` default before this change) | 0.7x real time | 41% |
 | turbo, beam 5, one stretch at a time (what the session that prompted this used) | 0.5x real time | 33% |
 
-The whole 24 minute appointment, end to end in WSL with one voice enrolled, took 7 min 24 s (3.2x real time;
+The whole 24 minute recording, end to end in WSL with one voice enrolled, took 7 min 24 s (3.2x real time;
 hearing 5 min 28 s, the rest telling voices apart), against more than 30 minutes by hand-assembled scripts the same
 day. 88% of its words sat under the same speaker as the hand-checked transcript, and the enrolled voice was named on
 all four of the lines that were his. The misses are short replies inside another person's turn ("Why not?",
@@ -109,10 +109,10 @@ the same WeSpeaker network clusters them. It is optional and never required: not
 
 ```sh
 pip install sherpa-onnx              # or: pip install -e ".[watch,speech]"
-content-watch bench-speech appointment.m4a --speakers 3 --out transcripts
-content-watch bench-speech appointment.m4a --speakers 3 --words transcripts/appointment.transcript.json
-content-watch transcribe appointment.m4a --speakers 3 --diarizer sherpa      # once the bench says it earns it
-content-watch transcribe appointment.m4a --speakers 3 --vad sherpa          # Silero VAD finds the speech instead of Whisper's words
+content-watch bench-speech recording.m4a --speakers 3 --out transcripts
+content-watch bench-speech recording.m4a --speakers 3 --words transcripts/recording.transcript.json
+content-watch transcribe recording.m4a --speakers 3 --diarizer sherpa      # once the bench says it earns it
+content-watch transcribe recording.m4a --speakers 3 --vad sherpa          # Silero VAD finds the speech instead of Whisper's words
 ```
 
 - `bench-speech` hears the recording once (or takes the words from a `.transcript.json` already made, so nothing
