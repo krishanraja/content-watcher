@@ -11,13 +11,14 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from unittest import mock
 
-from content_watcher import tools, watch
+from content_watcher import doctor, tools, watch
 from content_watcher.config import Config
 from content_watcher.engine import Engine, EngineError
 from content_watcher.fetch import FetchResult
 from content_watcher.fetch import Attempt
 from content_watcher.filing import FilingError, file_one, file_post, folder_for
 from content_watcher.post import Post
+from content_watcher.state import DROP_RETRY_WAITS_S, DROP_TRIES, State
 from tests.cw_helpers import FFMPEG, make_image, make_video
 
 
@@ -252,6 +253,85 @@ class WatchOnceTests(unittest.TestCase):
         self.assertEqual([call.args[0].name for call in reader.call_args_list], ["slide.png"])
         self.assertNotIn("drop.read", second)
         self.assertNotIn("drop.held", second)  # marked read here, so not even asked again
+
+    def test_a_dropped_file_that_fails_once_is_tried_again_later(self):
+        shutil.copy(self.clip, self.videos / "dropped.mp4")
+        stub = StubEngine([])
+        clock = mock.Mock(return_value=1_000_000.0)
+        good = watch.read_path
+        try:
+            with mock.patch("content_watcher.watch.time.time", clock), \
+                    mock.patch.object(watch, "read_path", side_effect=OSError("no space left")) as reader:
+                first = watch.watch_once(self.config, Engine(stub.url))
+                at_once = watch.watch_once(self.config, Engine(stub.url))
+                self.assertEqual(reader.call_count, 1)  # never every minute
+                clock.return_value += DROP_RETRY_WAITS_S[0] + 1
+                reader.side_effect = good
+                later = watch.watch_once(self.config, Engine(stub.url))
+        finally:
+            stub.close()
+        self.assertEqual((first["drop.read_error"], first["drop.given_up"]), (1, 0))
+        self.assertNotIn("drop.read_error", at_once)
+        self.assertEqual(later["drop.read"], 1)
+
+    def test_a_dropped_file_that_never_reads_is_given_up_and_said(self):
+        shutil.copy(self.clip, self.videos / "dropped.mp4")
+        stub = StubEngine([])
+        clock = mock.Mock(return_value=1_000_000.0)
+        totals = Counter()
+        try:
+            with mock.patch("content_watcher.watch.time.time", clock), \
+                    mock.patch.object(watch, "read_path", side_effect=ValueError("broken")) as reader:
+                for _ in range(DROP_TRIES + 2):
+                    totals += watch.watch_once(self.config, Engine(stub.url))
+                    clock.return_value += max(DROP_RETRY_WAITS_S) + 1
+        finally:
+            stub.close()
+        self.assertEqual(reader.call_count, DROP_TRIES)
+        self.assertEqual((totals["drop.read_error"], totals["drop.given_up"]), (DROP_TRIES, 1))
+        self.assertEqual(doctor._dropped_files_given_up(), 1)
+
+    def test_a_read_killed_every_time_is_given_up_too(self):
+        # os._exit at the deadline leaves no exception behind, only the try counted before the read began.
+        shutil.copy(self.clip, self.videos / "dropped.mp4")
+        state = State()
+        sha = state.sha_of(self.videos / "dropped.mp4")
+        state.start_drop(sha, watch.ENGINE_REV, DROP_TRIES, 0.0)
+        state.close()
+        stub = StubEngine([])
+        try:
+            with mock.patch.object(watch, "read_path") as reader:
+                counts = watch.watch_once(self.config, Engine(stub.url))
+        finally:
+            stub.close()
+        self.assertEqual((reader.call_count, counts["drop.given_up"]), (0, 1))
+
+    def test_an_engine_that_is_down_never_counts_against_the_file(self):
+        shutil.copy(self.clip, self.videos / "dropped.mp4")
+        stub = StubEngine([])
+
+        class Down(Engine):
+            def read(self, machine, reads):
+                raise EngineError("engine_http_500")
+
+        try:
+            first = watch.watch_once(self.config, Down(stub.url))
+            second = watch.watch_once(self.config, Engine(stub.url))
+        finally:
+            stub.close()
+        self.assertEqual((first["engine.engine_http_500"], second["drop.read"]), (1, 1))
+
+    def test_a_refused_filing_leaves_no_fetched_media_behind(self):
+        stub = StubEngine([{"id": "req-4", "url": "https://www.instagram.com/reel/DAbC/", "lane": None}])
+        try:
+            with mock.patch.object(watch, "fetch", side_effect=self.fake_fetch), \
+                    mock.patch.object(watch, "file_post", side_effect=FilingError("copy_mismatch")):
+                counts = watch.watch_once(self.config, Engine(stub.url))
+        finally:
+            stub.close()
+        self.assertEqual(counts["failed.filing.copy_mismatch"], 1)
+        self.assertEqual(stub.calls[1][1]["status"], "failed")
+        self.assertEqual(list((self.root / "home" / "fetch").iterdir()), [])
 
     def test_an_older_reading_or_a_silent_engine_still_reads(self):
         shutil.copy(self.clip, self.videos / "dropped.mp4")

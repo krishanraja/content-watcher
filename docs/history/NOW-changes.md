@@ -1,5 +1,7 @@
 # NOW.md history: what changed
 
+> Historical: a record of its days, never the current state. For that, read `NOW.md`.
+
 Newest first. Moved here verbatim from `NOW.md` "What changed recently" on 2026-10-29 (W2.12, Krish's saved Wave 2
 brief: "NOW.md history moves to `docs/history/` verbatim, with a byte cap"). Nothing in this file describes current
 behaviour; `NOW.md` and the state doc do. A new entry goes at the top of this list, never back into `NOW.md`.

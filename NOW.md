@@ -5,7 +5,7 @@ as_of: 2026-12-21
 head: ef7b665
 lifecycle: beta
 production_url: none
-state_doc: README.md
+state_doc: NOW.md
 history_log: docs/history/LOG.md
 truth_files: [docs/NORTH_STAR.md]
 authority_order: [docs/NORTH_STAR.md, README.md]

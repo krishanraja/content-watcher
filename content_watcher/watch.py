@@ -21,7 +21,7 @@ from .filing import FOLDERS, FilingError, file_post
 from .post import Post, kind_of, mime_of
 from .read.reader import read_path, read_post
 from .read.render import render_md
-from .state import State, run_lock
+from .state import DROP_RETRY_WAITS_S, DROP_TRIES, State, run_lock
 
 DROP_LIMIT = 3  # hand-dropped files read per run, so a run stays short
 # Unread files looked at per run before the engine is asked which it already holds. The folders also hold what the
@@ -94,6 +94,15 @@ def handle_request(request: dict, config: Config, engine: Engine, state: State, 
     heartbeat("fetch")
     work = state_dir() / "fetch" / request_id
     work.mkdir(parents=True, exist_ok=True)
+    try:
+        _fetch_file_read(request, request_id, work, config, engine, state, counts)
+    finally:
+        # Every way out, a refused filing or an engine that stopped answering included: the next try fetches again.
+        shutil.rmtree(work, ignore_errors=True)
+
+
+def _fetch_file_read(request: dict, request_id: str, work: Path, config: Config, engine: Engine, state: State,
+                     counts: Counter) -> None:
     with paid.engine_runs(engine, request_id, config.machine):
         result = fetch(request["url"], work, config)
     for attempt in result.attempts:
@@ -101,7 +110,6 @@ def handle_request(request: dict, config: Config, engine: Engine, state: State, 
     if result.post is None:
         engine.report(request_id, config.machine, "failed", status_class=result.status_class)
         counts[f"failed.{result.status_class}"] += 1
-        shutil.rmtree(work, ignore_errors=True)
         return
     post: Post = result.post
     shape = post.infer_shape()
@@ -129,7 +137,6 @@ def handle_request(request: dict, config: Config, engine: Engine, state: State, 
         state.mark_sent(reading.sha256, ENGINE_REV)
         counts[f"heard.{reading.read.get('heard')}"] += 1
     counts["read"] += 1
-    shutil.rmtree(work, ignore_errors=True)
 
 
 def _swap(value, remap: dict):
@@ -165,7 +172,7 @@ def drop_candidates(config: Config, state: State, limit: int = DROP_LIMIT) -> li
     found = []
     for _mtime, path, folder in sorted(files, key=lambda item: item[0], reverse=True):
         sha = state.sha_of(path)
-        if not state.read_sent(sha, ENGINE_REV):
+        if not state.read_sent(sha, ENGINE_REV) and state.drop_tries(sha, ENGINE_REV)[1] <= time.time():
             found.append((path, sha, folder))
             if len(found) >= limit:
                 break
@@ -195,17 +202,33 @@ def unheld_drops(config: Config, engine: Engine, state: State, counts: Counter,
     return left[:limit]
 
 
+def _give_up_drop(sha: str, state: State, counts: Counter) -> None:
+    """Not tried again until ENGINE_REV changes. The count is in the local log and `content-watch doctor` names it."""
+    state.mark_sent(sha, ENGINE_REV)
+    counts["drop.given_up"] += 1
+
+
 def read_drops(config: Config, engine: Engine, state: State, counts: Counter, limit: int = DROP_LIMIT) -> None:
     for path, sha, _folder in unheld_drops(config, engine, state, counts, limit):
+        tries = state.drop_tries(sha, ENGINE_REV)[0]
+        if tries >= DROP_TRIES:
+            _give_up_drop(sha, state, counts)  # its last read was killed at the deadline
+            continue
+        waits = (*DROP_RETRY_WAITS_S, 0)
+        state.start_drop(sha, ENGINE_REV, tries + 1, time.time() + waits[tries])
         heartbeat("read_drop")
         try:
             readings = read_path(path, out=state_dir() / "readings" / "drops", whisper_model=config.whisper_model)
         except Exception:  # noqa: BLE001 - one bad file must not stop the run
             counts["drop.read_error"] += 1
-            state.mark_sent(sha, ENGINE_REV)  # do not retry a file that cannot be read every minute
+            if tries + 1 >= DROP_TRIES:
+                _give_up_drop(sha, state, counts)
             continue
         inspiration.hand_over_all(readings, config, counts)
-        engine.read(config.machine, [reading.contract_row() for reading in readings])
+        try:
+            engine.read(config.machine, [reading.contract_row() for reading in readings])
+        finally:
+            state.clear_drop(sha)  # the file reads; an engine that is down is never the file's fault
         for reading in readings:
             state.mark_sent(reading.sha256, ENGINE_REV)
         counts["drop.read"] += 1
