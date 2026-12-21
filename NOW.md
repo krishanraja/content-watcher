@@ -30,6 +30,7 @@ Its readings feed the content engine, which is a makeyourmindup product, not a M
 
 Lifecycle: beta. Content Watcher is built, merged and installed on the worker and both home computers. All time, 28 links were pasted (27 October to 18 November), 21 became a reading, 19 of them within 15 minutes, and 7 failed (`content_watch_requests` joined to `content_reads`, Supabase, read-only counts, 2026-12-21).
 
+- A link no longer fails for one bad step: a cut-off download is refused, a dropped connection moves on to the next method, and a pasted article files as its own words. A dropped file that fails once is tried three times over about an hour before it is given up, and `content-watch doctor` counts the ones given up. Every pull request now runs the whole test suite, which none did before. All of this is proven by tests only; no link has gone through it since 18 November. (2026-12-21)
 - The path has had no traffic for 33 days: no link since 18 November and no reading stored in any week after that one. Whether it still works today is unproven until a link goes through. (2026-12-21)
 - Every Instagram link (9) and YouTube link (11) Krish pasted became a reading. All 7 failures are plain web links, none a post on a supported platform; 5 of them date from 5 November, the private Drive and Docs files that Control Center now files itself (`docs/CAMOUFOX.md`; `docs/history/NOW-changes.md`, 2026-11-29). No TikTok or LinkedIn link has arrived, so those two chains are proven only by fixture tests and the cloud run in `docs/FALLBACKS.md`. (2026-12-21)
 - The worker (`cloud-vps`) claims every link first; the home computers are its backup after 15 minutes, and take YouTube links at once because YouTube refuses the worker (Ruling, Krish, 2026-11-15; `AGENTS.md`, "The worker").
@@ -39,6 +40,7 @@ Lifecycle: beta. Content Watcher is built, merged and installed on the worker an
 
 ## What changed recently
 
+- 2026-12-21 The full-suite check exists because fetching, filing and reading could have broken and still merged green.
 - 2026-12-21 the documents were checked against the code and the live counts. They still said no home computer had reached the engine routes and that the YouTube chain was untested, when 20 pasted posts had already gone through; and they showed a 32-day-old reading as this week's.
 - 2026-12-04 Whisper got several times faster for every reading, and `transcribe` puts each line under its speaker, after a 24 minute recording took over 30 minutes by hand-assembled scripts (#50). `bench-speech` compares the two speaker kernels on the same words (#53).
 
