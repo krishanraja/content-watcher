@@ -10,6 +10,7 @@ from pathlib import Path
 from . import ENGINE_REV, inspiration, layout, secrets, session, tools
 from .config import Config, state_dir
 from .fetch import apify
+from .state import DROP_TRIES, State
 from .urls import BROWSER_UA
 
 
@@ -28,6 +29,16 @@ def at_least(found: str | None, wanted: str) -> bool:
     def parts(text: str) -> tuple[int, ...]:
         return tuple(int(piece) for piece in re.findall(r"\d+", text)[:4])
     return bool(found) and parts(found) >= parts(wanted)
+
+
+def _dropped_files_given_up() -> int:
+    if not (state_dir() / "state.sqlite").is_file():
+        return 0  # nothing has been watched here, and a check never makes the file
+    state = State()
+    try:
+        return state.drops_given_up(ENGINE_REV, DROP_TRIES)
+    finally:
+        state.close()
 
 
 def checks(config: Config) -> list[dict]:
@@ -138,6 +149,10 @@ def checks(config: Config) -> list[dict]:
         stills, stills_ok = str(refused), False
     add("machine stills", stills_ok, stills, "the curated stills of each reading, tagged machine (W3.2)")
     add("state", True, str(state_dir()), "local log, readings and state")
+    given_up = _dropped_files_given_up()
+    add("dropped files", not given_up,
+        f"{given_up} could not be read after {DROP_TRIES} tries; drop.read_error in watch.log says when" if given_up
+        else "none given up", "files dropped by hand into the two folders")
     studio = layout.load()
     add("local layout", studio.source is not None,
         f"{studio.source} (runtime {studio.runtime_dir()})" if studio.source else "no config/studio.json with local_roots",

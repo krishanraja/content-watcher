@@ -65,6 +65,10 @@ made from a link. The drop reader asks it
 before reading: the folders also hold what the other machine and the cloud filed from links, which they read already
 (`watch.unheld_drops`; 28 October 2026). An engine that cannot answer leaves the files to be read as before.
 
+A dropped file whose read fails is tried three times, 10 minutes and then an hour apart (`state.DROP_RETRY_WAITS_S`),
+then given up until `ENGINE_REV` changes. The engine has no route for a file that cannot be read, so the machine says
+it itself: `drop.given_up` in the local log and the `dropped files` line of `content-watch doctor`.
+
 ## Feedback videos (2026-10-28)
 
 Krish, 2026-10-28: "somewhere in my control centre where I can specifically add a feedback video that's not

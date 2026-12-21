@@ -12,7 +12,7 @@ from .. import urls
 from ..config import Config
 from ..post import Post
 from .. import session
-from . import apify, free_sites, gallerydl, instagram_embed, instaloader_fetch, linkedin_page, tiktok_page, youtube_extra, ytdlp
+from . import apify, free_sites, gallerydl, instagram_embed, instaloader_fetch, linkedin_page, tiktok_page, web_page, youtube_extra, ytdlp
 from .base import STATUS_CLASSES, FetchFailed
 
 @dataclass
@@ -108,6 +108,9 @@ def _methods(link: urls.PostLink, config: Config) -> list[tuple[str, Callable[[P
     else:
         chain.append(("ytdlp", lambda f: ytdlp.fetch(url, platform, f)))
         cobalt_step()
+        if platform == "web":
+            # An article has no media: its words are the post (docs/FALLBACKS.md, "A plain web page").
+            chain.append(("web_page", lambda f: web_page.fetch(url, f)))
     return chain
 
 
@@ -150,6 +153,9 @@ def fetch(url: str, dest: Path, config: Config | None = None, *, resolve: bool =
         work.mkdir(parents=True)
         try:
             post = method(work)
+            post.url = link.url
+            post.post_id = post.post_id or link.post_id
+            _standardise(post, work)
         except FetchFailed as failure:
             if name == "yt_oembed" and failure.detail == "checked":
                 continue  # the link is live; go on to the fetchers
@@ -157,9 +163,11 @@ def fetch(url: str, dest: Path, config: Config | None = None, *, resolve: bool =
             if name == "yt_oembed" and failure.status_class in ("not_found", "login_wall"):
                 break  # a removed or private video: no fetcher will get it
             continue
-        post.url = link.url
-        post.post_id = post.post_id or link.post_id
-        _standardise(post, work)
+        except Exception as error:  # noqa: BLE001 - one method's fault never costs the methods after it
+            # By class only, never the message: it can carry the link. A dropped connection used to end the whole
+            # chain here, with every later method untried.
+            result.attempts.append(Attempt(name, f"other:unexpected_{type(error).__name__}"))
+            continue
         final = dest / f"{post.platform}_{post.post_id}"
         if final.exists():
             shutil.rmtree(final)

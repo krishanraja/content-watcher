@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import http.client
 import importlib.util
 import json
 import re
@@ -92,7 +93,8 @@ def download(url: str, target: Path, *, timeout: float = 120, headers: dict | No
     try:
         with opener.open(request, timeout=timeout) as response, partial.open("wb") as handle:
             length = response.headers.get("Content-Length")
-            if length and int(length) > max_bytes:
+            expected = int(length) if length and length.isdigit() else None
+            if expected is not None and expected > max_bytes:
                 raise FetchFailed("too_big", "over_size_cap")
             written = 0
             for chunk in iter(lambda: response.read(1024 * 256), b""):
@@ -100,6 +102,10 @@ def download(url: str, target: Path, *, timeout: float = 120, headers: dict | No
                 if written > max_bytes:
                     raise FetchFailed("too_big", "over_size_cap")
                 handle.write(chunk)
+        # http.client answers a connection closed early with a short read, never an error, so half a video used to
+        # pass for a whole one.
+        if expected is not None and written != expected:
+            raise FetchFailed("other", "media_cut_short")
     except FetchFailed:
         partial.unlink(missing_ok=True)
         raise
@@ -120,6 +126,9 @@ def download(url: str, target: Path, *, timeout: float = 120, headers: dict | No
         if isinstance(exc.reason, (socket.timeout, TimeoutError)):
             raise FetchFailed("timeout", "media_timeout") from None
         raise FetchFailed("other", "media_network_error") from None
+    except (OSError, http.client.HTTPException):  # a reset or a broken chunk halfway through the body
+        partial.unlink(missing_ok=True)
+        raise FetchFailed("other", "media_connection_lost") from None
     if partial.stat().st_size == 0:
         partial.unlink()
         raise FetchFailed("other", "media_empty")

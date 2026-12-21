@@ -1,12 +1,15 @@
 import json
 import os
+import socket
+import struct
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 from unittest import mock
 
 from content_watcher.config import Config
-from content_watcher.fetch import apify, base, fetch, free_sites, gallerydl, instagram_embed, instaloader_fetch, linkedin_page, tiktok_page, youtube_extra, ytdlp
+from content_watcher.fetch import apify, base, fetch, free_sites, gallerydl, instagram_embed, instaloader_fetch, linkedin_page, tiktok_page, web_page, youtube_extra, ytdlp
 from content_watcher.fetch.base import FetchFailed
 from tests.cw_helpers import FIXTURES, FakeOpener, fake_tool, load, with_path
 
@@ -315,6 +318,52 @@ class InstagramEmbedTests(unittest.TestCase):
         self.assertEqual(post.media[0].name, "instagram_CDUMkliABpa_cover.jpg")
         self.assertEqual(post.author, "clippedinandfree")
         self.assertIn("could not be downloaded", post.caption)
+
+
+class DownloadTests(unittest.TestCase):
+    """base.download against a real socket that breaks its promise."""
+
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.target = Path(self.temp.name) / "clip.mp4"
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def answer(self, reply: bytes, *, reset: bool = False):
+        listener = socket.create_server(("127.0.0.1", 0))
+
+        def serve():
+            connection, _ = listener.accept()
+            connection.recv(65536)
+            connection.sendall(reply)
+            if reset:  # close with a reset, never a clean end
+                connection.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
+            connection.close()
+
+        thread = threading.Thread(target=serve, daemon=True)
+        thread.start()
+        self.addCleanup(listener.close)
+        self.addCleanup(thread.join, 5)
+        return f"http://127.0.0.1:{listener.getsockname()[1]}/clip.mp4"
+
+    def test_a_whole_file_is_kept(self):
+        url = self.answer(b"HTTP/1.0 200 OK\r\nContent-Length: 5\r\n\r\nvideo")
+        self.assertEqual(base.download(url, self.target).read_bytes(), b"video")
+
+    def test_a_cut_off_file_is_never_taken_for_a_whole_one(self):
+        url = self.answer(b"HTTP/1.0 200 OK\r\nContent-Length: 1000000\r\n\r\n" + b"x" * 1000)
+        with self.assertRaises(FetchFailed) as caught:
+            base.download(url, self.target)
+        self.assertEqual(caught.exception.detail, "media_cut_short")
+        self.assertEqual(list(self.target.parent.iterdir()), [])
+
+    def test_a_dropped_connection_is_a_failed_fetch(self):
+        for reply, reset in ((b"", True), (b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n400\r\nhalf", False)):
+            with self.assertRaises(FetchFailed) as caught:
+                base.download(self.answer(reply, reset=reset), self.target)
+            self.assertEqual(caught.exception.status_class, "other")
+            self.assertEqual(list(self.target.parent.iterdir()), [])
 
 
 class ToolRunTests(unittest.TestCase):
@@ -665,6 +714,9 @@ class ChainTests(unittest.TestCase):
                          ["yt_oembed", "ytdlp", "ytdlp_mweb", "apify_youtube_short", "yt_transcript_api", "apify_youtube_transcript"])
         self.assertEqual(names("https://www.linkedin.com/feed/update/urn:li:activity:7250000000000000000/"),
                          ["linkedin_guest_page", "apify_linkedin_harvest", "apify_linkedin_supreme", "jina_reader"])
+        # A plain page ends in its own words; a post on X, Threads or Facebook has none a page read could give.
+        self.assertEqual(names("https://example.com/an-article"), ["ytdlp", "web_page"])
+        self.assertEqual(names("https://x.com/a/status/1"), ["ytdlp"])
         with_cobalt = [name for name, _ in _methods(urls.parse("https://www.tiktok.com/@a/video/1"), Config(cobalt_url="http://localhost:9000"))]
         self.assertLess(with_cobalt.index("cobalt"), with_cobalt.index("apify_tiktok"))  # free before paid
 
@@ -691,6 +743,53 @@ class ChainTests(unittest.TestCase):
         text = result.post.media[0].read_text()
         self.assertIn("Author: Chan", text)
         self.assertIn("the hook is everything", text)
+
+    def test_a_method_that_breaks_never_costs_the_methods_after_it(self):
+        # A connection reset inside one method used to leave fetch() and fail the link with nothing else tried.
+        def page(url, folder, timeout=30):
+            from content_watcher.post import Post
+            (folder / "x.jpg").write_bytes(b"slide")
+            return Post("tiktok", url, "7430000000000000003", media=[folder / "x.jpg"], method="tiktok_page")
+
+        def lost_file(url, platform, folder):
+            from content_watcher.post import Post
+            return Post(platform, url, "7430000000000000003", media=[folder / "never-written.jpg"])
+
+        link = "https://www.tiktok.com/@slides.example/photo/7430000000000000003"
+        for broken in ({"side_effect": ConnectionResetError("https://secret.example")}, {"side_effect": lost_file}):
+            with mock.patch.object(gallerydl, "fetch", **broken), mock.patch.object(tiktok_page, "fetch", side_effect=page):
+                result = fetch(link, self.root / "got", Config(), resolve=False)
+            self.assertEqual(result.post.method, "tiktok_page")
+            self.assertRegex(result.attempts[0].outcome, r"^other:unexpected_(ConnectionResetError|FileNotFoundError)$")
+
+    def test_a_pasted_article_becomes_a_text_post(self):
+        article = " ".join(["The studio cut its edit time in half this year."] * 10)
+        page = ("<html><head><title>Edit time | Site</title><meta property='og:title' content='Edit time, halved'>"
+                "<meta name='author' content='Ada Example'></head><body><nav><p>Menu Home About</p></nav>"
+                f"<script>var x = 'never';</script><article><p>{article}</p><p>Second &amp; last.</p></article>"
+                "<div><p>Read more stories</p></div></body></html>")
+        with mock.patch.object(ytdlp, "fetch", side_effect=FetchFailed("other", "unsupported_url")), \
+                mock.patch.object(web_page, "_get", return_value=("https://site.example/edit", page)):
+            result = fetch("https://site.example/edit?utm_source=x", self.root / "got", Config(), resolve=False)
+        post = result.post
+        self.assertEqual((post.platform, post.infer_shape(), post.author), ("web", "text", "Ada Example"))
+        text = post.media[0].read_text()
+        self.assertIn("# Edit time, halved", text)
+        self.assertIn("Second & last.", text)
+        for noise in ("never", "Menu Home", "Read more stories"):
+            self.assertNotIn(noise, text)
+        self.assertRegex(post.media[0].name, r"^web_[0-9a-f]{12}\.md$")  # two articles never share a name
+
+    def test_a_page_behind_a_sign_in_or_with_no_article_is_named_as_one(self):
+        words = "<p>" + "word " * 90 + "</p>"
+        for url in ("https://accounts.google.com/v3/signin/identifier", "https://site.example/login?next=/a"):
+            with self.assertRaises(FetchFailed) as caught:
+                web_page.parse_page(words, url)
+            self.assertEqual(caught.exception.status_class, "login_wall")
+        with self.assertRaises(FetchFailed) as caught:
+            web_page.parse_page("<nav>" + words + "</nav><p>Enable JavaScript.</p>", "https://site.example/a")
+        self.assertEqual(caught.exception.detail, "web_no_text")
+        web_page.parse_page(words, "https://site.example/what-is-sso")  # an article about signing in is an article
 
     def test_a_link_that_is_not_a_post_stops_at_once(self):
         with mock.patch.object(ytdlp, "fetch") as never:

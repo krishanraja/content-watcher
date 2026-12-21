@@ -19,6 +19,21 @@ each step is `docs/FETCH_METHODS.md`.
 | TikTok photo post | gallery-dl, the post page, TikWM, cobalt, Apify |
 | YouTube | oEmbed check (a removed or private video stops here), yt-dlp with Deno and the bgutil token helper, yt-dlp as the mobile client, cobalt, his signed-in Firefox session through yt-dlp (on a home computer that has one), for a Short the Apify downloader (about $0.02), then words only: youtube-transcript-api, Apify transcripts |
 | LinkedIn | the public post page (with one embed retry; document posts bring their PDF or page images), Apify harvestapi, Apify supreme_coder, then words only: Jina Reader |
+| A plain web page | yt-dlp (a page can hold a video), cobalt (if set up), then words only: the page's own article text |
+
+A step that breaks in a way nobody foresaw (a dropped connection, a file it never wrote) is logged by class as
+`unexpected_<error>` and the next step runs; until 21 December 2026 it ended the chain. A download shorter than the
+length its server promised is a failed step, never a file.
+
+## A plain web page
+
+An article has no media, so until 21 December 2026 a pasted one failed every step. Now its words are the post
+(`content_watcher/fetch/web_page.py`): one GET of the page, from this machine to the page's own site, with no reader
+service in between, keeping the text inside `<article>` or `<main>` when there is one. It files as a text card with the
+title, the author and the date the page gives. A page that lands on a sign-in address is `login_wall`; one with fewer
+than 60 words of its own (built in the browser, or only a notice) is a named failure. Assumption, 21 December 2026:
+an article counts as something Krish wants read, because the North Star counts every link he pastes. Tested with
+fixtures only; no pasted article has gone through it yet.
 
 ## Instagram and YouTube Shorts, the two that matter most
 
