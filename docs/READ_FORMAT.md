@@ -10,7 +10,7 @@ two files and stored as one `content_reads` row, keyed by the sha256 of the file
   frames. The most useful parts come first (caption, the whole post, the hook, pace, shots), and the full transcript
   comes last, so a reader that keeps only the first 30,000 characters loses the least.
 
-Readers: inspirationhouse tags cards from `read_md` and these top-level fields of `read`: `post`, `heard`,
+Readers: taste-engine tags cards from `read_md` and these top-level fields of `read`: `post`, `heard`,
 `words_text`. Those three are a promise: they are always present.
 
 Every consumer of a reading, and the fields each relies on, is listed in the README under "Who reads my output". A
@@ -66,7 +66,7 @@ Markdown file whose header lines (`Author:`, `Posted:`, `Link:`, `Platform:`) fi
 ## The timeline (every video, from engine revision `cw-2026.10.29`)
 
 Krish, 2026-10-28: turning a video into easily understood structured data is a core benefit of Content Watcher for
-inspirationhouse, and every reel the watcher reads should get it. So every video reading carries `timeline`: stills
+taste-engine, and every reel the watcher reads should get it. So every video reading carries `timeline`: stills
 taken at the moments that matter, each with what was said and shown then, and tags. It is additive (the promised
 fields are unchanged) and it can never fail a reading: if it errors, or runs past its budget (240 s, or
 `CONTENT_WATCH_TIMELINE_BUDGET`), the reading goes out as before with `timeline` in `unmeasured`. In `read.md` it is
@@ -106,7 +106,7 @@ each, the best of each equal stretch of the video, so they cover it end to end) 
 folder outside his tree: `--machine-stills`, else the synced Drive folder My Drive > Ventures > Active Ventures >
 makeyourmindup > 4 Growth > Machine stills (Drive id `1ryqrwjUloZwlKjn8UroVb6buwKIAPvwf`) when the machine has it, else the layout's runtime folder (`config/studio.json` `local_roots`
 `runtime`, then `content-watcher/stills/<first 16 of sha256>/`). A folder inside or around his tree is refused, and
-the reading goes out as before. The row carries `machine_stills`; inspirationhouse must never count these as his
+the reading goes out as before. The row carries `machine_stills`; taste-engine must never count these as his
 inputs. The ux-feedback path (`content-watch timeline`, `feedback.py`) never makes them. Code:
 `content_watcher/inspiration.py`.
 
@@ -119,7 +119,7 @@ inputs. The ux-feedback path (`content-watch timeline`, `feedback.py`) never mak
 | `limit`, `count` | 8, and how many were kept. |
 | `items` | `index` (the timeline still), `t`, `name`, `still_sha256`, `tags` (`machine` first, then the still's own). |
 
-inspirationhouse reads the folder by `drive_folder_id`; no permission was changed for it.
+taste-engine reads the folder by `drive_folder_id`; no permission was changed for it.
 
 ## What is not measured, honestly
 

@@ -1,11 +1,14 @@
 # Content Watcher
 
 Anything Krish points at, a link to a post or a file he drops, becomes a full text reading on his own machine, with no
-model watching it. Its readings feed the content engine, which is a makeyourmindup product, not a Mindmake one. This
+model watching it, and a card that asks why they like it. The number this repository is judged on is the share of links
+Krish pastes that get there within 15 minutes with no manual step: the target is in [`docs/NORTH_STAR.md`](docs/NORTH_STAR.md),
+the latest reading and the gap in [`NOW.md`](NOW.md). Work that makes a pasted link arrive faster or fail less comes first.
+
+Its readings feed the content engine, which is a makeyourmindup product, not a Mindmake one. This
 repository, `krishanraja/content-watcher` (renamed from `video-compression` on 2026-10-24), holds two things: Content
 Watcher (package `content_watcher`, command `content-watch`) and the Video Compression Engine below (package
-`video_compression`, command `video-compress`). His own recordings need both. Where each stands right now:
-[`NOW.md`](NOW.md).
+`video_compression`, command `video-compress`). His own recordings need both.
 
 In Krish's AI second brain this is an engine, not a brain structure or a consultant: the eyes and ears. It serves the
 job of using what is around him better, turning what inspires him on his phone into a style vocabulary the rest of the
@@ -26,8 +29,8 @@ content-watch watch --once          # claim pasted links, fetch, file, read, rep
 ```
 
 - What a reading holds: [`docs/READ_FORMAT.md`](docs/READ_FORMAT.md).
-- Every video reading carries a timeline of stills; a narrated feedback recording gets one on its own with the `ux-feedback` skill (`.agents/skills/ux-feedback/SKILL.md`), which never reaches inspirationhouse.
-- How the home computers reach the system: [`docs/WATCH_API.md`](docs/WATCH_API.md).
+- Every video reading carries a timeline of stills; a narrated feedback recording gets one on its own with the `ux-feedback` skill (`.agents/skills/ux-feedback/SKILL.md`), which never reaches taste-engine.
+- How the worker and the home computers reach the system: [`docs/WATCH_API.md`](docs/WATCH_API.md).
 - The build brief and the decisions only Krish makes: [`docs/BRIEF.md`](docs/BRIEF.md), [`docs/DECISIONS.md`](docs/DECISIONS.md).
 - Every way the watcher tries to get a post, per platform: [`docs/FALLBACKS.md`](docs/FALLBACKS.md); the research behind it: [`docs/FETCH_METHODS.md`](docs/FETCH_METHODS.md).
 - Install on a Windows home computer (checks first, installs nothing if a piece is missing):
@@ -65,7 +68,7 @@ content-watch voice list
 - Check short lines. Voices are told apart by sound alone, and a one-word reply between two other voices is the
   likeliest to land on the wrong person.
 
-**How long it takes.** Measured on 4 December 2026 on 120 s of a 24 minute GP appointment, against a hand-checked
+**How long it takes.** Measured on 4 December 2026 on 120 s of a 24 minute conversation, against a hand-checked
 transcript (Krish's Snapdragon X Elite laptop, 12 cores, Linux ARM64 in WSL):
 
 | Whisper setting | Speed | Word error |
@@ -142,7 +145,7 @@ framing), and those become evidence for his taste ledger and material for the we
 style references `ve pace` measures a cut against is a further step, not built yet. It holds two mirrors up as well: his own raw recordings, read the same way and cut
 into clips, and his UX-feedback videos, turned into stills with what he said at each.
 
-The neighbours it feeds are taste-engine (inspirationhouse), content-engine and music-watcher, each listed with what it
+The neighbours it feeds are taste-engine (once called inspirationhouse), content-engine and music-watcher, each listed with what it
 relies on below. humour-engine and divergence-engine could read the same text; those routes are proposals that belong to
 those repositories, not something this one calls.
 
@@ -153,7 +156,7 @@ Each consumer below depends on exact fields or commands. A change to any of them
 
 | Consumer | What it reads | What it relies on |
 |---|---|---|
-| taste-engine (inspirationhouse): card tagging, `understand` and `links` | the `content_reads` row | `read_md` and `read.post`, `read.heard`, `read.words_text` (always present); `read.machine_stills.items[].still_sha256`; a request's `read_id` and the filed media's sha256, which link a card to its reading |
+| taste-engine: card tagging, `understand` and `links` | the `content_reads` row | `read_md` and `read.post`, `read.heard`, `read.words_text` (always present); `read.machine_stills.items[].still_sha256`; a request's `read_id` and the filed media's sha256, which link a card to its reading |
 | Control Center's North Star reader (`READERS['content-watcher']` in control-center `api/_northStarRefresh.ts`) | `content_watch_requests` joined to `content_reads` | `status: read` and `read_id` set by the report, and the reading's `created_at` within 15 minutes of `requested_at` |
 | content-engine: week options for plan-week and the Inspiration candidates | `content_reads` | `id`, `sha256`, `source_url`, `platform`, `shape`, `read_md` |
 | content-engine's UX-feedback lane (`apps/control-plane/api/ux-feedback/`) | what `content_watcher/feedback.py` uploads to Ventures > Bugs & Issues > venture | the stills and `feedback.md` written by `timeline --profile ux` |
