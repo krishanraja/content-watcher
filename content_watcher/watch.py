@@ -159,6 +159,12 @@ def as_filed(reading, remap: dict) -> None:
     reading.read_md = render_md(reading.read)
 
 
+# What a hand-dropped file must be to be read here. A PDF is left to content-engine's inspiration scan, which reads the
+# same folder; that scan counts a sound, a video and a picture it cannot take as this list's work
+# (apps/control-plane/api/inspiration/_scan.ts, WATCHER_EXT), so the two change together.
+DROP_KINDS = ("video", "audio", "image", "text")
+
+
 def drop_candidates(config: Config, state: State, limit: int = DROP_LIMIT) -> list[tuple[Path, str, str]]:
     """Newest unread files first, stopping at the limit: hashing a Drive file can mean downloading it."""
     files = []
@@ -167,7 +173,7 @@ def drop_candidates(config: Config, state: State, limit: int = DROP_LIMIT) -> li
         if not value or not Path(value).is_dir():
             continue
         for path in Path(value).iterdir():
-            if path.is_file() and not path.name.startswith(".") and kind_of(path) in ("video", "image", "text"):
+            if path.is_file() and not path.name.startswith(".") and kind_of(path) in DROP_KINDS:
                 files.append((path.stat().st_mtime, path, folder))
     found = []
     for _mtime, path, folder in sorted(files, key=lambda item: item[0], reverse=True):

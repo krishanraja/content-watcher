@@ -18,8 +18,9 @@ from content_watcher.fetch import FetchResult
 from content_watcher.fetch import Attempt
 from content_watcher.filing import FilingError, file_one, file_post, folder_for
 from content_watcher.post import Post
+from content_watcher.read import audio
 from content_watcher.state import DROP_RETRY_WAITS_S, DROP_TRIES, State
-from tests.cw_helpers import FFMPEG, make_image, make_video
+from tests.cw_helpers import FFMPEG, ffmpeg, make_image, make_video
 
 
 class StubEngine:
@@ -236,6 +237,24 @@ class WatchOnceTests(unittest.TestCase):
         self.assertEqual(len(reads), 2)
         shas = {body["reads"][0]["sha256"] for body in reads}
         self.assertIn(tools.sha256_file(self.videos / "dropped.mp4"), shas)
+
+    def test_a_dropped_sound_is_read_and_a_pdf_is_left_to_the_inspiration_scan(self):
+        # content-engine's scan of the same folder counts a sound as read here. Until 22 December 2026 it was not.
+        sound = self.cold / "voice note.m4a"
+        ffmpeg("-i", str(self.clip), "-vn", "-c:a", "copy", str(sound))
+        (self.cold / "article.pdf").write_bytes(b"%PDF-1.4 left to the scan")
+        heard = audio.Heard("words", None, "whisper", "en", [{"start": 0.0, "end": 1.0, "text": "an idea said aloud"}], [])
+        stub = StubEngine([])
+        try:
+            with mock.patch.object(audio, "transcribe", return_value=heard):
+                counts = watch.watch_once(self.config, Engine(stub.url))
+        finally:
+            stub.close()
+        self.assertEqual(counts["drop.read"], 1)
+        row, = [r for path, body, _ in stub.calls if path == "/api/watch/read" and "reads" in body for r in body["reads"]]
+        self.assertEqual(row["sha256"], tools.sha256_file(sound))
+        self.assertEqual(row["read"]["words_text"], "an idea said aloud")
+        self.assertIn("an idea said aloud", row["read_md"])
 
     def test_a_file_the_engine_already_holds_is_never_read_again(self):
         # What the other machine filed from a link and read: the engine says so, and this machine does no work on it.
