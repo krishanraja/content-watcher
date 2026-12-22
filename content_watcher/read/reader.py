@@ -485,7 +485,7 @@ def read_path(path: Path, *, out: Path, whisper_model: str | None = None) -> lis
             return read_post(path, out=out, whisper_model=whisper_model)
         readings = []
         for child in sorted(path.iterdir()):
-            if child.is_file() and kind_of(child) in ("video", "image", "text", "document"):
+            if child.is_file() and kind_of(child) in ("video", "audio", "image", "text", "document"):
                 readings.extend(read_path(child, out=out, whisper_model=whisper_model))
         return readings
     kind = kind_of(path)
@@ -503,6 +503,8 @@ def read_path(path: Path, *, out: Path, whisper_model: str | None = None) -> lis
             sha = tools.sha256_file(path)
             data = _base(path, "video", None, sha)
             _heard_into(data, heard)
+            if heard.heard_class == "no_whisper":
+                data["unmeasured"].append("words")
             reading = Reading(sha, "video", "own", None, data, render_md(data))
         else:
             raise ValueError(f"Not a file this reads: {path.name}")
