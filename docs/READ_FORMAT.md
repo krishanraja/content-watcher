@@ -55,7 +55,8 @@ change to this format is announced to those consumers before it ships.
 
 For a carousel, **the first file's reading covers the whole post**: it adds `post_slides` (every slide in order with
 its `sha256`, `kind`, `text`, `layout` and `words_text`) and its `read_md` lists all slides in order, because the card
-is tagged from the first file. A TikTok photo post's sound is transcribed into the first file's `heard` and
+is tagged from the first file. When the text reader did not finish on any slide, the first file's `unmeasured` names
+`screen_text` for the whole post, and that slide's own reading says which one it was. A TikTok photo post's sound is transcribed into the first file's `heard` and
 `words_text`, with `post_audio: true`.
 
 ## A text post

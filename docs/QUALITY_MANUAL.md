@@ -35,14 +35,14 @@ Every test below runs in the `tests` job of `.github/workflows/checks.yml` on ev
 - **Bad.** 31 October: an English Short was stored with an Arabic transcript, taken from YouTube's automatic dub (commit 0836186).
 - **Check.** Blocks the merge: `python -m unittest tests/test_cw_read.py tests/test_cw_language.py`. The first reads a 58-word script aloud with a robot voice and fails if more than a quarter of the words are wrong. The second proves that a transcript in another language than the screen text is withheld. Neither hears music, an accent or two people at once.
 - **Judge.** A person who writes down the words before seeing the transcript. Agreement between two speech tools is no proof (README, "The second speech kernel").
-- **Last result.** 24 December: 8 of 58 words wrong on the robot script, with the smallest speech model; readings use a larger one. 4 December: 30% on 120 seconds of a real conversation, with the setting readings use. The README says that count reads high.
+- **Last result.** 24 December: 8 of 58 words wrong on the robot script (9 with another processor's instructions), with the smallest speech model; readings use a larger one. 4 December: 30% on 120 seconds of a real conversation, with the setting readings use. The README says that count reads high.
 - **Raise it.** Take ten public posts, write down their words by hand, and count the wrong ones with `word_errors` in `tests/cw_helpers.py`. Until that is done, no change of speech setting can be called better. Then compare the settings in the README's table on those ten.
 - **Stop when.** The ten posts reach 10%, or a slower setting gains less than a point. Slower is no proof: on 4 December the setting readings used before got 41% wrong at 0.7 times real time, and the one they use now 30% at 1.9.
 
 ### Pasting, filing and the watch loop
 
 - **Bar.** A pasted link becomes a card with a full reading within 15 minutes, with no manual step, 100% of the time (Krish, 14 November, [North Star](NORTH_STAR.md)). A post is filed once. No window opens on his computer, and he never has to copy a log.
-- **Good.** 28 October: a pasted Instagram reel was claimed, fetched, read and reported in under two minutes, with its earlier copy reused ([history](history/NOW-changes.md)).
+- **Good.** 28 October: an Instagram reel put back in the queue was claimed, fetched, read and reported in under two minutes, with its earlier copy reused ([history](history/NOW-changes.md)).
 - **Bad.** 25 and 26 October: both home computers stopped at 08:00 and pressing Run did nothing. On 28 October Krish said: "i should never really need to copy and paste log files to you like this, ever, this is ridiculous" (commit 827475f).
 - **Check.** Blocks the merge: `python -m unittest tests/test_cw_watch.py tests/test_cw_cloud.py` and `python -m unittest tests.test_cw_windowless`. They prove one copy per post, three tries for a dropped file, an end to every run, and no window on Windows. They use a pretend engine, so they cannot show that a real link arrives in time.
 - **Judge.** Control Center, which reads the number from the request and reading records each day.
@@ -55,7 +55,7 @@ Every test below runs in the `tests` job of `.github/workflows/checks.yml` on ev
 - **Bar.** Every slide in the order it was posted, and every caption a viewer can read. The order is a rule in [READ_FORMAT.md](READ_FORMAT.md). No mark has been set for the text.
 - **Good.** The three-slide carousel built in `tests/test_cw_read.py`: ONE IDEA, SECOND POINT and 42% come back in order.
 - **Bad.** 24 December, on a made-up carousel: the computer was busy, the text reader ran out of its 60 seconds on slide 2, and the reading said the slide had no text. None is recorded on a real post. READ_FORMAT.md names what is known to be missed: light text on a coloured button, and a caption over a busy moving picture.
-- **Check.** Blocks the merge: `python -m unittest tests/test_cw_read.py`. It reads large plain text off generated slides, a title card and a two-page PDF. It also makes the text reader run out of time and fails unless the reading says so. It has no small type, no styled captions and no photographs behind the words.
+- **Check.** Blocks the merge: `python -m unittest tests/test_cw_read.py`. It reads large plain text off generated slides, a title card and a two-page PDF. It also makes the text reader run out of time on a picture, a video, a later slide, a PDF and a timeline, and fails unless each reading says so. The post's reading does not say which slide; that slide's own reading does. It has no small type, no styled captions and no photographs behind the words.
 - **Judge.** A person with the post open beside its `read.md`.
 - **Last result.** Never measured on a real post.
 - **Raise it.** Take one real carousel and one captioned reel. List by hand every line of text in them and count what the reading missed. Then fix the largest group in `content_watcher/read/visual.py` and add that kind of picture to the test. Then try one thread for the text reader (`OMP_THREAD_LIMIT=1`): on the busy computer above, the same slide took 105 seconds without it and 0.3 with it, and the words were the same.
@@ -63,7 +63,7 @@ Every test below runs in the `tests` job of `.github/workflows/checks.yml` on ev
 
 ### Timelines and stills
 
-- **Bar.** A still for each moment that matters, at most 40, with what was said and shown at each. A timeline never fails or delays a reading by more than 240 seconds ([READ_FORMAT.md](READ_FORMAT.md)). At most 8 stills go on to taste-engine, and never into Krish's own folders.
+- **Bar.** A still for each moment that matters, at most 40 (120 for a feedback recording), with what was said and shown at each. A timeline never fails or delays a reading by more than 240 seconds ([READ_FORMAT.md](READ_FORMAT.md)). At most 8 stills go on to taste-engine, and never into Krish's own folders.
 - **Good.** 28 October: 6 of 6 scripted screen changes each got a still within 0.75 seconds ([history](history/NOW-changes.md)).
 - **Bad.** Before 28 October a video kept two stills, used captions or transcription but never both, and tagged nothing (commit 6b9baac).
 - **Check.** Blocks the merge: `python -m unittest tests/test_cw_timeline.py tests/test_inspiration.py`. They prove the limits, the budget and the folder rules on generated video. They do not say whether a still is the one a person would have picked.

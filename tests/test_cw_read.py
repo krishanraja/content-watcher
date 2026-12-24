@@ -13,10 +13,12 @@ from content_watcher import tools
 from content_watcher.post import Post
 from content_watcher.read import read_path, read_post
 from content_watcher.read import audio
+from content_watcher.timeline import build_standalone
 from tests.cw_helpers import FFMPEG, FIXTURES, ffmpeg, make_image, make_video, word_errors
 
 HAS_TESSERACT = bool(shutil.which("tesseract"))
 HAS_ESPEAK = bool(shutil.which("espeak-ng") or shutil.which("espeak"))
+HAS_NUMPY = importlib.util.find_spec("numpy") is not None
 HAS_PILLOW = importlib.util.find_spec("PIL") is not None
 
 
@@ -128,9 +130,9 @@ class VideoReadingTests(unittest.TestCase):
 class SpokenWordsTests(unittest.TestCase):
     """A script read aloud by a robot voice, heard through the whole reader, and scored word by word.
 
-    24 December 2026: 8 of the 58 words wrong. The mark is a quarter, so another processor may hear it a little
-    differently. Losing the last third of the sound makes 23 wrong and fails. It says nothing about how well a real
-    post is heard: that needs real posts with words a person has checked (docs/QUALITY_MANUAL.md).
+    24 December 2026: 8 of the 58 words wrong, and 9 with another processor's instructions, so the mark is a quarter.
+    Losing the last third of the sound makes 23 wrong and fails. It says nothing about how well a real post is heard:
+    that needs real posts with words a person has checked (docs/QUALITY_MANUAL.md).
     """
 
     SCRIPT = ("Most people lose their viewer in the first three seconds. Open with the result, then show how you got "
@@ -216,10 +218,12 @@ class UnreadTextTests(unittest.TestCase):
 
     def setUp(self):
         real_run, real_which = tools.run, tools.which
+        self.blank_first = 0  # pictures read as blank before the reader starts to run out of time
 
         def out_of_time(args, **kwargs):
             if "tsv" in [str(arg) for arg in args]:
-                return tools.Ran(-1, "", "", timed_out=True)
+                self.blank_first -= 1
+                return tools.Ran(0, "", "") if self.blank_first >= 0 else tools.Ran(-1, "", "", timed_out=True)
             return real_run(args, **kwargs)
 
         for patch in (mock.patch.object(tools, "run", out_of_time),
@@ -238,6 +242,37 @@ class UnreadTextTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             reading = read_path(make_video(Path(tmp) / "a.mp4", seconds=2, audio=False), out=Path(tmp) / "r")[0]
         self.assertIn("screen_text", reading.read["unmeasured"])
+
+    def test_a_later_slide_is_named_in_the_reading_that_covers_the_post(self):
+        self.blank_first = 1
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            slides = [make_image(root / f"instagram_Cy_0{i}.jpg", text) for i, text in ((1, "ONE"), (2, "TWO"))]
+            post = Post("instagram", "https://www.instagram.com/p/Cy/", "Cy", "carousel.example", media=slides)
+            post.save(root)
+            first, second = read_post(root, out=root / "r")
+        self.assertIsNotNone(first.read["slide"]["text"])  # slide 1 itself was read
+        self.assertIsNone(second.read["slide"]["text"])
+        self.assertIn("screen_text", first.read["unmeasured"])
+        self.assertRegex(first.read_md, r"Not measured on this machine: .*screen_text")
+
+    @unittest.skipUnless(shutil.which("pdftoppm") and HAS_PILLOW, "poppler and Pillow are required")
+    def test_a_pdf(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            from PIL import Image  # type: ignore
+            pdf = Path(tmp) / "a.pdf"
+            Image.open(make_image(Path(tmp) / "a.png", "FIRST PAGE")).convert("RGB").save(pdf)
+            reading = read_path(pdf, out=Path(tmp) / "r")[0]
+        self.assertIn("screen_text", reading.read["unmeasured"])
+
+    @unittest.skipUnless(HAS_NUMPY, "numpy is required")
+    def test_the_timeline_of_a_post_and_of_a_feedback_recording(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            video = make_video(Path(tmp) / "a.mp4", seconds=2, audio=False)
+            for profile in ("social", "ux"):
+                with self.subTest(profile=profile):
+                    _, built = build_standalone(video, Path(tmp) / profile, profile=profile)
+                    self.assertIn("screen_text", built.data["unmeasured"])
 
 
 @unittest.skipUnless(FFMPEG and shutil.which("pdftoppm") and HAS_PILLOW, "FFmpeg, poppler and Pillow are required")
