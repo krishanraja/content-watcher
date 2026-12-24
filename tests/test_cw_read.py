@@ -7,7 +7,9 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
+from content_watcher import tools
 from content_watcher.post import Post
 from content_watcher.read import read_path, read_post
 from content_watcher.read import audio
@@ -206,6 +208,36 @@ class CarouselTests(unittest.TestCase):
             self.assertTrue(all(i >= 0 for i in order), first_md)
             self.assertEqual(order, sorted(order))
             self.assertIn("one_number", readings[2].read["slide"]["layout"])
+
+
+@unittest.skipUnless(FFMPEG, "FFmpeg is required")
+class UnreadTextTests(unittest.TestCase):
+    """A busy machine can run the text reader out of time. That picture is then unmeasured, never "no text"."""
+
+    def setUp(self):
+        real_run, real_which = tools.run, tools.which
+
+        def out_of_time(args, **kwargs):
+            if "tsv" in [str(arg) for arg in args]:
+                return tools.Ran(-1, "", "", timed_out=True)
+            return real_run(args, **kwargs)
+
+        for patch in (mock.patch.object(tools, "run", out_of_time),
+                      mock.patch.object(tools, "which", lambda name: name if name == "tesseract" else real_which(name))):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def test_an_image(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            reading = read_path(make_image(Path(tmp) / "a.jpg", "ONE IDEA"), out=Path(tmp) / "r")[0]
+        self.assertIn("screen_text", reading.read["unmeasured"])
+        self.assertNotIn("no_text", reading.read["slide"]["layout"])
+        self.assertRegex(reading.read_md, r"Not measured on this machine: .*screen_text")
+
+    def test_a_video(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            reading = read_path(make_video(Path(tmp) / "a.mp4", seconds=2, audio=False), out=Path(tmp) / "r")[0]
+        self.assertIn("screen_text", reading.read["unmeasured"])
 
 
 @unittest.skipUnless(FFMPEG and shutil.which("pdftoppm") and HAS_PILLOW, "FFmpeg, poppler and Pillow are required")

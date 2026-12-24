@@ -54,11 +54,11 @@ Every test below runs in the `tests` job of `.github/workflows/checks.yml` on ev
 
 - **Bar.** Every slide in the order it was posted, and every caption a viewer can read. The order is a rule in [READ_FORMAT.md](READ_FORMAT.md). No mark has been set for the text.
 - **Good.** The three-slide carousel built in `tests/test_cw_read.py`: ONE IDEA, SECOND POINT and 42% come back in order.
-- **Bad.** None recorded on a real post. READ_FORMAT.md names what is known to be missed: light text on a coloured button, and a caption over a busy moving picture.
-- **Check.** Blocks the merge: `python -m unittest tests/test_cw_read.py`. It reads large plain text off generated slides, a title card and a two-page PDF. It has no small type, no styled captions and no photographs behind the words.
+- **Bad.** 24 December, on a made-up carousel: the computer was busy, the text reader ran out of its 60 seconds on slide 2, and the reading said the slide had no text. None is recorded on a real post. READ_FORMAT.md names what is known to be missed: light text on a coloured button, and a caption over a busy moving picture.
+- **Check.** Blocks the merge: `python -m unittest tests/test_cw_read.py`. It reads large plain text off generated slides, a title card and a two-page PDF. It also makes the text reader run out of time and fails unless the reading says so. It has no small type, no styled captions and no photographs behind the words.
 - **Judge.** A person with the post open beside its `read.md`.
 - **Last result.** Never measured on a real post.
-- **Raise it.** Take one real carousel and one captioned reel. List by hand every line of text in them and count what the reading missed. Then fix the largest group in `content_watcher/read/visual.py` and add that kind of picture to the test.
+- **Raise it.** Take one real carousel and one captioned reel. List by hand every line of text in them and count what the reading missed. Then fix the largest group in `content_watcher/read/visual.py` and add that kind of picture to the test. Then try one thread for the text reader (`OMP_THREAD_LIMIT=1`): on the busy computer above, the same slide took 105 seconds without it and 0.3 with it, and the words were the same.
 - **Stop when.** What is left to miss would not change what a card says about the post.
 
 ### Timelines and stills
@@ -154,6 +154,7 @@ The steps are in [Turning feedback into learning](LEARNING.md#turning-feedback-i
 | 22 December | A dropped sound file was read by nothing | `tests/test_cw_watch.py` |
 | 24 December | Losing a third of the speech still passed the spoken-words test, which looked for one word | `tests/test_cw_read.py`: at most a quarter of 58 words wrong |
 | 24 December | Two tests were skipped on every pull request | `tests/test_nothing_skipped.py` |
+| 24 December | A picture the text reader had no time for was filed as having no words | `tests/test_cw_read.py`, `UnreadTextTests` |
 | open | A reading of a real post with wrong words, missed captions or missed cuts | no check yet |
 | open | A platform changes its page and a chain stops working | no check yet; the weekly number shows it once a link is pasted |
 

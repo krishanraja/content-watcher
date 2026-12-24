@@ -153,7 +153,7 @@ def read_video(path: Path, *, post: Post | None = None, captions: Path | None = 
                     shot["face_height"] = round(sum(s["height_share"] for s in hits) / len(hits), 3)
 
     text = visual.screen_text(path, spans, work)
-    if not text["available"]:
+    if not text["available"] or text["unread"]:
         data["unmeasured"].append("screen_text")
     data["screen_text"] = text["items"]
     for item in text["items"]:
@@ -417,6 +417,8 @@ def read_document(path: Path, *, post: Post | None = None, workdir: Path | None 
         for index, image in enumerate(sorted(work.glob(f"{sha[:12]}_page*.png")), start=1):
             slide = read_image(image, index=index, workdir=work).read["slide"]
             pages.append(slide)
+        if any(page["text"] is None for page in pages):
+            data["unmeasured"].append("screen_text")
     else:
         data["unmeasured"].append("document_pages")
     data["document"] = {"page_count": len(pages) or None, "text": body, "pages": pages,
@@ -455,6 +457,9 @@ def read_post(folder: Path, *, out: Path | None = None, whisper_model: str | Non
             if post.audio and post.audio.is_file():
                 heard = audio.transcribe(post.audio, model_size=whisper_model)
             first = readings[0]
+            if "screen_text" not in first.read["unmeasured"] and any(
+                    "screen_text" in r.read["unmeasured"] for r in readings):
+                first.read["unmeasured"].append("screen_text")  # this reading speaks for every slide
             first.read["post_slides"] = [
                 {
                     "index": r.read["position"]["index"],

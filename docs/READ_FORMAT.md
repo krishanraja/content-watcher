@@ -30,7 +30,7 @@ change to this format is announced to those consumers before it ships.
 | `heard_class` | string or null | Why, when not `words`: `no_audio_stream`, `digital_silence`, `no_speech`, `empty_audio`, `empty_captions`, `not_applicable` (an image or text), `no_whisper`, `decode_error`, `whisper_error`, `transcript_language_mismatch` (a video whose words are in another language than its screen text, even after transcribing the file's own audio: the words are withheld, see `words.language_check`). |
 | `words_text` | string | The plain transcript ("" when nothing was heard). |
 | `position` | object | `{ index, of }`: where this file sits in its post (fetched posts only). |
-| `unmeasured` | list | Measures this machine could not take, by name (`words`, `screen_text`, `faces`, `camera_moves`, `timeline`, and for a PDF `document_text` and `document_pages`). Missing measures are named, never silently zero. |
+| `unmeasured` | list | Measures this machine could not take, by name (`words`, `screen_text`, `faces`, `camera_moves`, `timeline`, and for a PDF `document_text` and `document_pages`). `screen_text` is also named when the text reader is installed and did not finish on a picture. Missing measures are named, never silently zero. |
 
 ## A video
 

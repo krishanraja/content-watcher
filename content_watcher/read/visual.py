@@ -204,13 +204,13 @@ def grab_frame(path: Path, time: float, target: Path, *, width: int = 1280, time
 
 
 def ocr_image(image: Path, timeout: float = 60) -> dict | None:
-    """Words on an image with tesseract. None when tesseract is not installed."""
+    """Words on an image with tesseract. None when tesseract is not installed, or did not finish."""
     tesseract = tools.which("tesseract")
     if not tesseract:
         return None
     ran = tools.run([tesseract, image, "stdout", "--psm", "11", "tsv"], timeout=timeout)
     if ran.returncode != 0:
-        return {"text": "", "lines": [], "text_area_share": 0.0, "biggest_line_share": 0.0}
+        return None  # an unread image is unmeasured; an empty text would claim there were no words on it
     rows = [line.split("\t") for line in ran.stdout.splitlines()[1:]]
     page_w = page_h = 0
     lines: dict[tuple, list] = {}
@@ -263,12 +263,14 @@ def screen_text(path: Path, shot_spans: list[tuple[float, float]], workdir: Path
         stride = len(times) / limit
         times = [times[int(i * stride)] for i in range(limit)]
     items, previous = [], None
+    unread = 0  # frames tesseract was given and did not finish
     best = (0.0, None)
     for shot_index, time in times:
         frame = grab_frame(path, time, workdir / f"ocr_{time:08.2f}.png")
         if frame is None:
             continue
         found = ocr_image(frame)
+        unread += found is None
         if not found or not found["text"]:
             continue
         if found["text_area_share"] > best[0]:
@@ -278,7 +280,8 @@ def screen_text(path: Path, shot_spans: list[tuple[float, float]], workdir: Path
         previous = found["text"]
         items.append({"t": round(time, 2), "shot": shot_index, "text": found["text"],
                       "text_area_share": found["text_area_share"]})
-    return {"available": True, "method": "tesseract", "items": items, "most_text_time": best[1]}
+    return {"available": True, "method": "tesseract", "items": items, "most_text_time": best[1],
+            "unread": unread}
 
 
 def colours(path: Path, *, count: int = 5, timeout: float = 60) -> list[dict]:
