@@ -130,7 +130,7 @@ class VideoReadingTests(unittest.TestCase):
 class SpokenWordsTests(unittest.TestCase):
     """A script read aloud by a robot voice, heard through the whole reader, and scored word by word.
 
-    24 December 2026: 8 of the 58 words wrong, and 9 with another processor's instructions, so the mark is a quarter.
+    24 December 2026: 8 of the 58 words wrong, and 6 to 9 across four kinds of processor, so the mark is a quarter.
     Losing the last third of the sound makes 23 wrong and fails. It says nothing about how well a real post is heard:
     that needs real posts with words a person has checked (docs/QUALITY_MANUAL.md).
     """
