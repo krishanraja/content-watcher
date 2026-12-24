@@ -1,7 +1,9 @@
 """Readings of generated media with known content: each test fails when a measure is wrong."""
 
+import importlib.util
 import json
 import shutil
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -9,10 +11,11 @@ from pathlib import Path
 from content_watcher.post import Post
 from content_watcher.read import read_path, read_post
 from content_watcher.read import audio
-from tests.cw_helpers import FFMPEG, FIXTURES, ffmpeg, make_image, make_video
+from tests.cw_helpers import FFMPEG, FIXTURES, ffmpeg, make_image, make_video, word_errors
 
 HAS_TESSERACT = bool(shutil.which("tesseract"))
 HAS_ESPEAK = bool(shutil.which("espeak-ng") or shutil.which("espeak"))
+HAS_PILLOW = importlib.util.find_spec("PIL") is not None
 
 
 def whisper_ready() -> bool:
@@ -41,7 +44,6 @@ class VideoReadingTests(unittest.TestCase):
         speech = root / "speech.wav"
         if HAS_ESPEAK:
             espeak = shutil.which("espeak-ng") or shutil.which("espeak")
-            import subprocess
             subprocess.run([espeak, "-w", str(speech), "Here is the hook. Three ways to make your videos better."], check=True)
         else:
             ffmpeg("-f", "lavfi", "-i", "anullsrc=r=22050:cl=mono", "-t", "6", str(speech))
@@ -120,6 +122,29 @@ class VideoReadingTests(unittest.TestCase):
         self.assertIsNotNone(self.data["audio"]["integrated_lufs"])
 
 
+@unittest.skipUnless(FFMPEG and WHISPER, "FFmpeg, faster-whisper with the tiny model and espeak are required")
+class SpokenWordsTests(unittest.TestCase):
+    """A script read aloud by a robot voice, heard through the whole reader, and scored word by word.
+
+    24 December 2026: 8 of the 58 words wrong. The mark is a quarter, so another processor may hear it a little
+    differently. Losing the last third of the sound makes 23 wrong and fails. It says nothing about how well a real
+    post is heard: that needs real posts with words a person has checked (docs/QUALITY_MANUAL.md).
+    """
+
+    SCRIPT = ("Most people lose their viewer in the first three seconds. Open with the result, then show how you got "
+              "there. Cut every pause longer than a breath. Put the words on the screen, because half of the people "
+              "watching have the sound turned off. End on one clear question and ask them to answer it in the comments.")
+
+    def test_a_known_script_is_heard_within_the_word_error_mark(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            sound = Path(tmp) / "note.wav"
+            subprocess.run([shutil.which("espeak-ng") or shutil.which("espeak"), "-v", "en", "-s", "150",
+                            "-w", str(sound), self.SCRIPT], check=True)
+            heard = read_path(sound, out=Path(tmp) / "r", whisper_model="tiny")[0].read["words_text"]
+        wrong, said = word_errors(self.SCRIPT, heard)
+        self.assertLessEqual(wrong / said, 0.25, f"{wrong} of {said} words wrong. Heard: {heard}")
+
+
 @unittest.skipUnless(FFMPEG, "FFmpeg is required")
 class CaptionTests(unittest.TestCase):
     def test_auto_captions_are_deduplicated(self):
@@ -183,17 +208,14 @@ class CarouselTests(unittest.TestCase):
             self.assertIn("one_number", readings[2].read["slide"]["layout"])
 
 
-@unittest.skipUnless(FFMPEG and shutil.which("pdftoppm"), "FFmpeg and poppler are required")
+@unittest.skipUnless(FFMPEG and shutil.which("pdftoppm") and HAS_PILLOW, "FFmpeg, poppler and Pillow are required")
 class DocumentTests(unittest.TestCase):
     def test_a_pdf_is_read_page_by_page(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             pages = [make_image(root / f"p{i}.png", text, size="1200x1500") for i, text in enumerate(("FIRST PAGE", "SECOND PAGE"), 1)]
             pdf = root / "linkedin_7250000000000000000.pdf"
-            try:
-                from PIL import Image  # type: ignore
-            except ImportError:
-                self.skipTest("Pillow makes the test PDF")
+            from PIL import Image  # type: ignore
             Image.open(pages[0]).convert("RGB").save(pdf, save_all=True, append_images=[Image.open(pages[1]).convert("RGB")])
             reading = read_path(pdf, out=root / "r")[0]
         self.assertEqual(reading.shape, "document")

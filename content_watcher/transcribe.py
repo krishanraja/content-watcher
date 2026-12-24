@@ -1,4 +1,4 @@
-"""content-watch transcribe: a recording of people talking (an appointment, a meeting, a call) as a transcript
+"""content-watch transcribe: a recording of people talking (an interview, a meeting, a call) as a transcript
 with who said what, made on this machine. Nothing is uploaded, filed or reported.
 
 Whisper hears the words; the speaker model (read/speakers.py) tells the voices apart and names any voice enrolled
@@ -24,7 +24,7 @@ DEFAULT_BEAM = audio.BEAM_SIZE
 DEFAULT_BATCHED = audio.BATCHED
 
 # The speech kernel: who spoke when, and where speech is. "windows" and "words" are the kernel measured on the
-# 4 December 2026 appointment; "sherpa" is the optional sherpa-onnx backend (read/sherpa.py), opt-in until
+# 4 December 2026 recording; "sherpa" is the optional sherpa-onnx backend (read/sherpa.py), opt-in until
 # `content-watch bench-speech` on Krish's own recordings says it earns the default.
 DIARIZERS = ("windows", "sherpa")
 VADS = ("words", "sherpa")
