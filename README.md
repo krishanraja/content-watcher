@@ -28,11 +28,14 @@ content-watch voice add Krish path/to/recording.m4a --part 22:44-22:47   # enrol
 content-watch watch --once          # claim pasted links, fetch, file, read, report; then read new drops
 ```
 
+- Making a part better, or judging how good it is: read [the quality manual](docs/QUALITY_MANUAL.md) first.
 - What a reading holds: [`docs/READ_FORMAT.md`](docs/READ_FORMAT.md).
 - Every video reading carries a timeline of stills; a narrated feedback recording gets one on its own with the `ux-feedback` skill (`.agents/skills/ux-feedback/SKILL.md`), which never reaches taste-engine.
 - How the worker and the home computers reach the system: [`docs/WATCH_API.md`](docs/WATCH_API.md).
 - The build brief and the decisions only Krish makes: [`docs/BRIEF.md`](docs/BRIEF.md), [`docs/DECISIONS.md`](docs/DECISIONS.md).
-- Every way the watcher tries to get a post, per platform: [`docs/FALLBACKS.md`](docs/FALLBACKS.md); the research behind it: [`docs/FETCH_METHODS.md`](docs/FETCH_METHODS.md).
+- Every way the watcher tries to get a post, per platform: [`docs/FALLBACKS.md`](docs/FALLBACKS.md); the research behind it, dated 24 October 2026: [`docs/FETCH_METHODS.md`](docs/FETCH_METHODS.md);
+  the optional free downloader on a home computer: [`scripts/cobalt/README.md`](scripts/cobalt/README.md); the browser that was evaluated and not adopted: [`docs/CAMOUFOX.md`](docs/CAMOUFOX.md).
+- The state of the video compression engine alone: [`docs/STATE.md`](docs/STATE.md). The recorded responses the tests use: [`tests/fixtures/README.md`](tests/fixtures/README.md).
 - Install on a Windows home computer (checks first, installs nothing if a piece is missing):
   `powershell -ExecutionPolicy Bypass -File scripts\install-content-watch.ps1 -ProductionInspo "<synced path>" -ContentInspo "<synced path>" -CheckOnly`,
   then without `-CheckOnly`. The two paths are the synced Drive folders Ventures > Inspiration > Production Inspo and
@@ -331,6 +334,6 @@ The ChatGPT Work skill requires the agent to say what it actually inspected. Sug
 python -m unittest discover -s tests -v
 ```
 
-The test suite includes a real synthetic-video flow when FFmpeg is installed.
+A test whose tool is missing is skipped: FFmpeg, Tesseract, poppler, `espeak-ng`, Pillow, numpy, or the small speech model the tests use (75 MB, fetched once). `.github/workflows/checks.yml` runs the whole suite on every pull request with all of them installed, and fails if a test is skipped there. `.github/workflows/windows.yml` adds the one check only Windows can make.
 
-Optional GitHub Actions templates for CI and feedback acknowledgement live in `examples/github-workflows`. They can be enabled by a repository owner whose GitHub token has workflow scope.
+`examples/github-workflows` holds two optional templates that are not in use here: one acknowledges a feedback issue, the other is a smaller test workflow for a copy of the compression engine.

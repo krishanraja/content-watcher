@@ -5,7 +5,7 @@ prints are grouped into speakers and each word Whisper heard takes the speaker w
 A voice enrolled once (`content-watch voice add`) is named in every later transcript it speaks in. Nothing is
 uploaded and no language model is involved: onnxruntime and numpy come with faster-whisper.
 
-Built from the 4 December 2026 session that transcribed a 24 minute GP appointment by hand-assembled scripts; the
+Built from the 4 December 2026 session that transcribed a 24 minute conversation by hand-assembled scripts; the
 numbers below (window, hop, coverage, smoothing, presence threshold) are the ones that reproduced that transcript.
 """
 

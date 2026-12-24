@@ -147,6 +147,8 @@ def timeline(path: Path, *, profile: str, duration: float, heard: audio.Heard, c
     if profile == "social":
         if tools.which("tesseract"):
             samples = _caption_samples(path, duration, workdir, deadline) or []
+            if any(sample["ocr"] is None for sample in samples):
+                unmeasured.append("screen_text")
             found += moments.caption_changes(samples)
         else:
             unmeasured.append("screen_text")
@@ -186,6 +188,8 @@ def timeline(path: Path, *, profile: str, duration: float, heard: audio.Heard, c
                 entry["colours"] = visual.colours(grabbed)
                 if profile == "ux" and can_ocr:
                     found_text = visual.ocr_image(grabbed)
+                    if found_text is None:
+                        unmeasured.append("screen_text")
                     entry["layout_ocr"] = found_text
                     entry["screen_text"] = (found_text or {}).get("text", "")
             last_image = (grey, entry)

@@ -140,7 +140,7 @@ class NeverBlockedTests(unittest.TestCase):
         self.env.start()
         os.environ.pop("APIFY_TOKEN", None)
         os.environ.pop("CONTENT_WATCH_APIFY_VIA_ENGINE", None)
-        self.config = Config(machine="LORIMER", apify_enabled=True, apify_monthly_cap_usd=5.0)
+        self.config = Config(machine="HOME", apify_enabled=True, apify_monthly_cap_usd=5.0)
 
     def tearDown(self):
         self.env.stop()
@@ -163,10 +163,10 @@ class NeverBlockedTests(unittest.TestCase):
 
         engine = self.engine()
         with mock.patch.object(secrets, "_windows_credential", return_value=None), \
-                apify.engine_runs(engine, "req-1", "LORIMER"):
+                apify.engine_runs(engine, "req-1", "HOME"):
             post = apify.fetch_instagram_downloader("https://www.instagram.com/p/PxY/", "PxY", self.root, self.config,
                                                     opener=FakeOpener({"https://cdn.example/": b"slide"}))
-        self.assertEqual(engine.calls, [("req-1", "LORIMER", "snapinsta~instagram-downloader-api")])
+        self.assertEqual(engine.calls, [("req-1", "HOME", "snapinsta~instagram-downloader-api")])
         self.assertEqual(post.media[0].name, "instagram_PxY.jpg")
 
     def test_a_key_this_machine_holds_that_is_refused_falls_back_to_the_engine(self):

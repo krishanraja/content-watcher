@@ -5,6 +5,7 @@ from __future__ import annotations
 import io
 import json
 import os
+import re
 import shutil
 import stat
 import subprocess
@@ -91,3 +92,18 @@ def make_video(path: Path, *, seconds: float = 2.0, colour: str = "navy", text: 
 
 def load(name: str):
     return json.loads((FIXTURES / name).read_text(encoding="utf-8"))
+
+
+def word_errors(said: str, heard: str) -> tuple[int, int]:
+    """Words wrong, missing or added in `heard`, and how many words were said: the pair behind a word error rate."""
+    def words(text: str) -> list[str]:
+        return re.findall(r"\w+", text.lower().replace("'", "").replace("\u2019", ""))
+
+    truth, other = words(said), words(heard)
+    row = list(range(len(other) + 1))
+    for i, word in enumerate(truth, 1):
+        next_row = [i]
+        for j, guess in enumerate(other, 1):
+            next_row.append(min(row[j] + 1, next_row[-1] + 1, row[j - 1] + (word != guess)))
+        row = next_row
+    return row[-1], len(truth)

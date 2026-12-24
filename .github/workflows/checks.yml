@@ -18,10 +18,15 @@ jobs:
           python-version: "3.12"
       - run: python scripts/check_paths.py
       - run: python -m unittest tests.test_layout -v
+      # docs/QUALITY_MANUAL.md names no missing file and claims no check that a pull request does not run.
+      - run: node scripts/check-quality-manual.mjs --self-test
+      - run: node scripts/check-quality-manual.mjs
   tests:
     # The whole suite, with what the worker has: FFmpeg, Tesseract and the watch extras. Until 21 December 2026 no
-    # workflow ran it, so a break in fetching, filing or reading would have merged green. Fixtures and generated media
-    # only: no test reaches a platform, a model provider or the engine.
+    # workflow ran it, so a break in fetching, filing or reading would have merged green. Until 24 December 2026 the
+    # spoken-words and PDF tests were skipped here for want of a speech maker (espeak-ng) and Pillow;
+    # tests/test_nothing_skipped.py now fails this job when a tool is missing. Fixtures and generated media only: no
+    # test reaches a platform or the engine. The one download is the tests' speech model (75 MB, no key), kept in the cache.
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -31,16 +36,21 @@ jobs:
           python-version: "3.12"
           cache: pip
           cache-dependency-path: pyproject.toml
-      - run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends ffmpeg tesseract-ocr tesseract-ocr-eng poppler-utils
-      - run: python -m pip install ".[watch]"
+      - run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends ffmpeg tesseract-ocr tesseract-ocr-eng poppler-utils espeak-ng
+      - run: python -m pip install ".[watch]" pillow
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/huggingface
+          key: faster-whisper-tiny
+      - run: for n in 1 2 3; do python -c "from faster_whisper import WhisperModel; WhisperModel('tiny', device='cpu', compute_type='int8')" && break; sleep $((n * 10)); done
       - run: python -m unittest discover -s tests -v
   fold:
     # A closeout note (now-notes/YYYY-MM-DD-<slug>.md) that reaches main is folded into NOW.md and removed,
     # so pull requests never edit NOW.md at once (Ruling, Krish, 2026-10-28) and NOW.md never goes stale
     # behind its notes. The fold is ai-harness's own closeout hook (`--fold`), read from its main at run
-    # time: this repository is not one the harness publisher administers, so it keeps no copy of it. It is
-    # read as scripts/closeout/check.mjs, the source the publisher ships byte for byte as
-    # .claude/hooks/harness-closeout.mjs, so a change merged there reaches this fold at once.
+    # time as scripts/closeout/check.mjs, so a change merged there reaches this fold at once. The harness publisher
+    # also ships that file here as .claude/hooks/harness-closeout.mjs, and harness-repository-context.yml folds with
+    # that copy, without the byte cap; the two jobs share one concurrency group, so they never run together.
     # Every attempt folds afresh from the newest main. A push by this job starts no other workflow.
     # The fold also holds NOW.md to its 12,000-byte cap (tests/test_layout.py NOW_CAP), moving the oldest
     # dated status lines to docs/history/NOW-changes.md, so it runs on every push, note or none

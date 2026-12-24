@@ -30,7 +30,7 @@ change to this format is announced to those consumers before it ships.
 | `heard_class` | string or null | Why, when not `words`: `no_audio_stream`, `digital_silence`, `no_speech`, `empty_audio`, `empty_captions`, `not_applicable` (an image or text), `no_whisper`, `decode_error`, `whisper_error`, `transcript_language_mismatch` (a video whose words are in another language than its screen text, even after transcribing the file's own audio: the words are withheld, see `words.language_check`). |
 | `words_text` | string | The plain transcript ("" when nothing was heard). |
 | `position` | object | `{ index, of }`: where this file sits in its post (fetched posts only). |
-| `unmeasured` | list | Measures this machine could not take, by name (`words`, `screen_text`, `faces`, `camera_moves`). Missing measures are named, never silently zero. |
+| `unmeasured` | list | Measures this machine could not take, by name (`words`, `screen_text`, `faces`, `camera_moves`, `timeline`, and for a PDF `document_text` and `document_pages`). `screen_text` is also named when the text reader is installed and did not finish on a picture. Missing measures are named, never silently zero. |
 
 ## A video
 
@@ -42,7 +42,7 @@ change to this format is announced to those consumers before it ships.
 | `camera_moves` | Per shot that moves: `kind` (`push_in`, `pull_out`, `pan_left`, `pan_right`, `tilt_up`, `tilt_down`), `zoom` (total scale across the shot), `shift_x_share`. Measured by matching consecutive frames (4 a second) for scale and shift. |
 | `screen_text` | Words on screen: `t`, `shot`, `text`, `text_area_share`, from tesseract on the middle of each shot and every 3 seconds in long shots. Repeats are dropped. |
 | `faces` | `available`, `share_on_face`, `face_height_median` (share of frame height), `eye_line_median` (share from the top), `framing` (`close`, `medium`, `wide`), from OpenCV's frontal face detector about twice a second. |
-| `hook` | The first 3 seconds: `words`, `screen_text`, `cuts`, `face_on_screen`, `move`. |
+| `hook` | The first 3 seconds: `window_s` (3.0), `words`, `screen_text`, `cuts`, `face_on_screen`, `move`. |
 | `pace` | `words_per_min`, `speech_share`, `pauses_over_0_6s`, `longest_pause_s`, `first_word_s`, `sound_without_words_share` (a rough sign of music or b-roll under no speech). |
 | `audio` | `integrated_lufs`, `range_lu`, `true_peak_dbfs` (EBU R128), `silences`, `longest_silence_s`. |
 | `frames` | At most two chosen frames kept beside the reading on the machine: `hook` (at 1 second) and `most_text` (the frame with the most screen text). `role`, `t`, `file`. They are not uploaded. |
@@ -55,13 +55,24 @@ change to this format is announced to those consumers before it ships.
 
 For a carousel, **the first file's reading covers the whole post**: it adds `post_slides` (every slide in order with
 its `sha256`, `kind`, `text`, `layout` and `words_text`) and its `read_md` lists all slides in order, because the card
-is tagged from the first file. A TikTok photo post's sound is transcribed into the first file's `heard` and
-`words_text`, with `post_audio: true`.
+is tagged from the first file. When the text reader did not finish on any slide, the first file's `unmeasured` names
+`screen_text` for the whole post, and that slide's own reading says which one it was. A TikTok
+photo post's sound is transcribed into the first file's `heard` and `words_text`, with `post_audio: true`.
 
 ## A text post
 
 `text`: `body`, `word_count`, `paragraphs`, `first_line`, `list_lines`, `hashtags`. A LinkedIn post is filed as a
 Markdown file whose header lines (`Author:`, `Posted:`, `Link:`, `Platform:`) fill `post`.
+
+## A PDF
+
+`document`: `page_count`, `text` (the PDF's own text), `word_count`, and `pages`, each with the fields of a slide above.
+At most 30 pages are read, and `page_count` counts the pages read. `heard` is `silent`.
+
+## A sound file dropped on its own (since 22 December 2026)
+
+Its `shape` is `video`. It carries the top-level fields and `words` (`source`, `language`, `segments`, `word_count`), and
+nothing measured from a picture: no `video`, `shots`, `hook`, `pace`, `audio` or `timeline`.
 
 ## The timeline (every video, from engine revision `cw-2026.10.29`)
 

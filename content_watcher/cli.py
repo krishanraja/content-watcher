@@ -74,7 +74,7 @@ def _pairs(values: list[str] | None) -> dict[str, str]:
     for value in values or []:
         label, _, name = value.partition("=")
         if not label or not name:
-            raise ValueError(f"--name wants LABEL=Name, e.g. A=Mum, not {value!r}")
+            raise ValueError(f"--name wants LABEL=Name, e.g. A=Alex, not {value!r}")
         names[label.strip()] = name.strip()
     return names
 
@@ -262,14 +262,14 @@ def build_parser() -> argparse.ArgumentParser:
     audio.add_argument("--speech", action="store_true", help="with --format wav: 16 kHz mono, the shape Whisper reads")
     audio.set_defaults(func=_audio)
 
-    talk = sub.add_parser("transcribe", help="a conversation (appointment, meeting, call) as a transcript with who "
+    talk = sub.add_parser("transcribe", help="a conversation (interview, meeting, call) as a transcript with who "
                           "said what (local only: nothing is filed, reported or uploaded)")
     talk.add_argument("path", nargs="?")
     talk.add_argument("--out", default="transcripts")
     talk.add_argument("--speakers", type=int, help="how many people speak, if known (default: worked out)")
     talk.add_argument("--voice", action="append", help="use only this enrolled voice (repeatable; default: all)")
     talk.add_argument("--no-voices", action="store_true", help="name no one: letter every speaker")
-    talk.add_argument("--name", action="append", help="LABEL=Name, e.g. A=Mum (repeatable)")
+    talk.add_argument("--name", action="append", help="LABEL=Name, e.g. A=Alex (repeatable)")
     talk.add_argument("--relabel", metavar="JSON", help="rename speakers in a .transcript.json already made, "
                       "with --name, without hearing the recording again")
     talk.add_argument("--model", default="turbo", help="faster-whisper model (default turbo; small is quicker, rougher)")

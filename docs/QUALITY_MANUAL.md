@@ -1,0 +1,167 @@
+# Quality manual
+
+**What this repository makes.** A text reading of any post Krish pastes or file he drops: the words, the screen text, the shots, the sound and stills. It also makes transcripts that say who spoke, timelines of his feedback recordings, and smaller video files.
+
+**What 11 out of 10 means.** Thirty real public posts are frozen, with words, screen text, slide order and speakers checked once by a person: 8 Instagram, 8 YouTube, 6 TikTok, 4 LinkedIn and 4 articles. Every change gets at most 10% of clear words wrong, every slide in order, no transcript in the wrong language, and a named reason for anything missing. Each week one fresh link per platform is read within 15 minutes. The 15 minutes is Krish's ([North Star](NORTH_STAR.md)). The set and the 10% are proposals.
+
+**Where it stands, 24 December 2026.** That set does not exist. Delivery last read 60%, 3 of 5 links on time, on 19 November; no link has been pasted since 18 November ([NOW.md](../NOW.md)). Accuracy on a real recording has been measured once, on 4 December, on 120 seconds. Everything a pull request checks is made-up media.
+
+## How to use this
+
+1. Pick one part below and read its entry.
+2. Follow [The loop](#the-loop). Change one thing.
+3. Prove it with the named check, then on a real post where the entry says the check cannot tell.
+4. Write the reading back into **Last result** with its date and where it came from. If something got through, add a row to the misses table.
+
+Every test below runs in the `tests` job of `.github/workflows/checks.yml` on every pull request. `tests/test_nothing_skipped.py` fails that job if any of them is skipped because a tool is missing.
+
+## The parts
+
+### Fetching a pasted link
+
+- **Bar.** Every link Krish pastes comes back as its own media, or as its words, or with a reason he can act on. Free methods run before paid ones, and Instagram and YouTube Shorts come first (Krish, 24 October, [DECISIONS.md](DECISIONS.md)).
+- **Good.** 28 October: a new step fetched all 16 slides of his age-restricted carousel, which had failed three times (commit 2150b0e).
+- **Bad.** 28 October: that same post was reported as "other" when the real reason was a login wall, because the last step hid it (commit 2e129a7).
+- **Check.** Blocks the merge: `python -m unittest tests/test_cw_fetch.py tests/test_cw_urls.py tests/test_cw_session.py`. They pin the order of every chain, slide order and the failure reasons, on recorded answers. They cannot tell when a platform has changed its page.
+- **Judge.** The platform itself, on a fresh link. Control Center counts the result, outside this repository.
+- **Last result.** All time to 21 December: Instagram 9 of 9 and YouTube 11 of 11 read. All 7 failures were plain web links, 5 of them private Drive or Docs files, which Control Center has filed itself since 29 November. No TikTok or LinkedIn link has ever arrived ([NOW.md](../NOW.md)).
+- **Raise it.** Run `content-watch fetch` on one public TikTok and one public LinkedIn post from a home computer and write down which method answered. A paid step runs only if the free ones fail, inside his $5 monthly cap. Then paste one article, a route that has carried no real link since it was built on 21 December.
+- **Stop when.** Every platform has a real link read in the last week. Do not add a method to a chain whose first step still works.
+
+### Spoken words and language
+
+- **Bar.** Words in the language that was spoken, never a dub's. For accuracy no mark has been set: 10% of words wrong on clear speech is the proposal above.
+- **Good.** 28 October: 0 of 51 words wrong on a 46-second screen recording with a robot narrator ([history](history/NOW-changes.md)).
+- **Bad.** 31 October: an English Short was stored with an Arabic transcript, taken from YouTube's automatic dub (commit 0836186).
+- **Check.** Blocks the merge: `python -m unittest tests/test_cw_read.py tests/test_cw_language.py`. The first reads a 58-word script aloud with a robot voice and fails if more than a quarter of the words are wrong. The second proves that a transcript in another language than the screen text is withheld. Neither hears music, an accent or two people at once.
+- **Judge.** A person who writes down the words before seeing the transcript. Agreement between two speech tools is no proof (README, "The second speech kernel").
+- **Last result.** 24 December: 8 of 58 words wrong on the robot script (6 to 9 across four kinds of processor), with the smallest speech model; readings use a larger one. 4 December: 30% on 120 seconds of a real conversation, with the setting readings use. The README says that count reads high.
+- **Raise it.** Take ten public posts, write down their words by hand, and count the wrong ones with `word_errors` in `tests/cw_helpers.py`. Until that is done, no change of speech setting can be called better. Then compare the settings in the README's table on those ten.
+- **Stop when.** The ten posts reach 10%, or a slower setting gains less than a point. Slower is no proof: on 4 December the setting readings used before got 41% wrong at 0.7 times real time, and the one they use now 30% at 1.9.
+
+### Pasting, filing and the watch loop
+
+- **Bar.** A pasted link becomes a card with a full reading within 15 minutes, with no manual step, 100% of the time (Krish, 14 November, [North Star](NORTH_STAR.md)). A post is filed once. No window opens on his computer, and he never has to copy a log.
+- **Good.** 28 October: an Instagram reel put back in the queue was claimed, fetched, read and reported in under two minutes, with its earlier copy reused ([history](history/NOW-changes.md)).
+- **Bad.** 25 and 26 October: both home computers stopped at 08:00 and pressing Run did nothing. On 28 October Krish said: "i should never really need to copy and paste log files to you like this, ever, this is ridiculous" (commit 827475f).
+- **Check.** Blocks the merge: `python -m unittest tests/test_cw_watch.py tests/test_cw_cloud.py` and `python -m unittest tests.test_cw_windowless`. They prove one copy per post, three tries for a dropped file, an end to every run, and no window on Windows. They use a pretend engine, so they cannot show that a real link arrives in time.
+- **Judge.** Control Center, which reads the number from the request and reading records each day.
+- **Last result.** 60% on 19 November. All time to 21 December: 28 links, 21 read, 19 of those within 15 minutes ([NOW.md](../NOW.md)).
+- **Raise it.** Get a fresh reading: one pasted link measures the week. Before that, run `content-watch doctor` on the worker and check that its installed copy is at main. The worker takes links first, and on 4 December its copy was 28 commits behind and had to be pulled by hand.
+- **Stop when.** Four weeks in a row with links in them read 100%.
+
+### Screen text and slide order
+
+- **Bar.** Every slide in the order it was posted, and every caption a viewer can read. The order is a rule in [READ_FORMAT.md](READ_FORMAT.md). No mark has been set for the text.
+- **Good.** The three-slide carousel built in `tests/test_cw_read.py`: ONE IDEA, SECOND POINT and 42% come back in order.
+- **Bad.** 24 December, on a made-up carousel: the computer was busy, the text reader ran out of its 60 seconds on slide 2, and the reading said the slide had no text. None is recorded on a real post. READ_FORMAT.md names what is known to be missed: light text on a coloured button, and a caption over a busy moving picture.
+- **Check.** Blocks the merge: `python -m unittest tests/test_cw_read.py`. It reads large plain text off generated slides, a title card and a two-page PDF. It also makes the text reader run out of time on a picture, a video, a later slide, a PDF and a timeline, and fails unless each reading says so. The post's reading does not say which slide; that slide's own reading does. It has no small type, no styled captions and no photographs behind the words.
+- **Judge.** A person with the post open beside its `read.md`.
+- **Last result.** Never measured on a real post.
+- **Raise it.** Take one real carousel and one captioned reel. List by hand every line of text in them and count what the reading missed. Then fix the largest group in `content_watcher/read/visual.py` and add that kind of picture to the test. Then try one thread for the text reader (`OMP_THREAD_LIMIT=1`): on the busy computer above, the same slide took 105 seconds without it and 0.3 with it, and the words were the same.
+- **Stop when.** What is left to miss would not change what a card says about the post.
+
+### Timelines and stills
+
+- **Bar.** A still for each moment that matters, at most 40 (120 for a feedback recording), with what was said and shown at each. A timeline never fails or delays a reading by more than 240 seconds ([READ_FORMAT.md](READ_FORMAT.md)). At most 8 stills go on to taste-engine, and never into Krish's own folders.
+- **Good.** 28 October: 6 of 6 scripted screen changes each got a still within 0.75 seconds ([history](history/NOW-changes.md)).
+- **Bad.** Before 28 October a video kept two stills, used captions or transcription but never both, and tagged nothing (commit 6b9baac).
+- **Check.** Blocks the merge: `python -m unittest tests/test_cw_timeline.py tests/test_inspiration.py`. They prove the limits, the budget and the folder rules on generated video. They do not say whether a still is the one a person would have picked.
+- **Judge.** Whoever uses the stills: a person tagging the card, who did not choose them.
+- **Last result.** 28 October, on one recording made for the purpose. Never measured on a real reel.
+- **Raise it.** For three real reels, mark the moments that matter by hand before looking, then count how many have a still within a second. Then change one weight in `WEIGHTS` in `content_watcher/inspiration.py`, which picks the 8.
+- **Stop when.** The stills alone let somebody retell the video.
+
+### Shots, movement, sound and pace
+
+- **Bar.** Cuts within 0.15 seconds of the real ones, the right kind of camera move, and a missing measure named as missing. The 0.15 is the test's.
+- **Good.** The six-second video built in `tests/test_cw_read.py`: two cuts, one push-in and one pan, all found.
+- **Bad.** None recorded. READ_FORMAT.md says music is not told apart from speech, and a chart is not recognised.
+- **Check.** Blocks the merge: `python -m unittest tests/test_cw_read.py`. It covers cuts, one push-in, one pan, loudness and the first three seconds. It does not cover faces, tilts, fades or handheld footage.
+- **Judge.** A person counting cuts with the video open.
+- **Last result.** Never measured on a real post.
+- **Raise it.** Count the cuts in three real Shorts by hand and compare them with `shots.cuts`. A slow fade is a likely miss, because a cut is one sudden change over a fixed threshold of 0.3 in `content_watcher/read/visual.py`. Then add faces to the test.
+- **Stop when.** Cuts per minute is within one of the hand count on those three.
+
+### Transcripts that say who spoke
+
+- **Bar.** Each line under the person who said it, and nothing leaves the computer. No mark has been set.
+- **Good.** 4 December: an enrolled voice was named on all four of its lines in a 24-minute conversation (README, "Transcribing a conversation").
+- **Bad.** The same recording: 12% of words sat under the wrong speaker. They were mostly short replies inside somebody else's turn, which a 1.5-second window cannot separate.
+- **Check.** Blocks the merge: `python -m unittest tests/test_cw_speakers.py tests/test_cw_speech_bench.py`. They use invented voices and pretend models. No test hears two real people.
+- **Judge.** Somebody who was in the conversation.
+- **Last result.** 4 December: 88% of words under the right speaker, one recording.
+- **Raise it.** Run `content-watch bench-speech` on a recording that already has a checked transcript, and score both kernels against it. Until then the default stays. Then give `--speakers` whenever the number is known.
+- **Stop when.** Only one-word replies are wrong.
+
+### Feedback recordings
+
+- **Bar.** Each problem Krish says aloud has the screen he was looking at beside it. The recording never reaches taste-engine (Krish, 28 October, [history](history/NOW-changes.md)).
+- **Good.** 28 October: 6 of 6 spoken problems tagged, each with its still.
+- **Bad.** None recorded on a real recording. The problem words are a short list in `content_watcher/timeline/tags.py`, so sarcasm is missed.
+- **Check.** Blocks the merge: `python -m unittest tests/test_cw_feedback.py tests/test_cw_timeline.py`. They prove the recording is read where it lies and that nothing reaches the engine's inspiration routes. They do not measure what was missed.
+- **Judge.** Krish, who knows what he meant. The person who fixes the product is the second reader.
+- **Last result.** 28 October, on one 46-second recording with a robot narrator. No result from a real one is recorded here.
+- **Raise it.** Take the next real recording and list by hand every complaint in it. Count how many carry a tag, and add the words that were missed to `tags.py`, each with a test.
+- **Stop when.** Every complaint on the list has its still, tagged or not. The words are in the timeline either way.
+
+### Smaller video files
+
+- **Bar.** Smaller than the source, the same length within 0.75 seconds or 0.2%, sound kept, and every frame decodes (`verify_media` in `video_compression/engine.py`). The source is never touched.
+- **Good.** None kept here. Finished files stay on the user's computer, each with a verification report beside it.
+- **Bad.** None recorded.
+- **Check.** Blocks the merge: `python -m unittest tests/test_integration.py tests/test_core.py tests/test_prompt_contract.py`. They compress, cut and fully decode a small generated video. They do not say whether a face still looks right.
+- **Judge.** The person who asked for the file, watching it at full size.
+- **Last result.** Never measured with a real user ([STATE.md](STATE.md)).
+- **Raise it.** Run the first real session from [the opening prompt](../COPY-PASTE-PROMPT.md) and compare the estimate with the final size. Then file what went wrong as [the learning loop](LEARNING.md) says.
+- **Stop when.** The file fits its purpose. It does not move the North Star, so leave it alone unless somebody needs it.
+
+## The loop
+
+The steps are in [Turning feedback into learning](LEARNING.md#turning-feedback-into-learning): reproduce it on a small safe example, add a test, fix the smallest thing, run everything. The speech table in the README is the example to copy: one recording, one change at a time, speed and wrong words side by side. Three things are particular to this repository:
+
+- Measure before you change anything. A fixture proves the code. Only a real post proves the reading.
+- Never put a real post's media, author or words in a test. Public posts belong to other people, and this repository is public ([the fixtures' rule](../tests/fixtures/README.md)).
+- A merge does not reach every machine at once. Home computers are kept at main by content-engine's recordings pass ([history](history/NOW-changes.md), 28 October). The worker's copy is pulled by hand (AGENTS.md, "The worker").
+
+## Focus on
+
+- A mark for accuracy. Delivery can read 100% on wrong words. The one real reading was 30% wrong (README, 4 December).
+- TikTok and LinkedIn on real links. Both chains are proven only by recorded answers and one cloud run ([FALLBACKS.md](FALLBACKS.md)).
+- One fresh pasted link. The last was on 18 November ([NOW.md](../NOW.md)).
+- Instagram and YouTube Shorts before anything else: "Instagram and YouTube Shorts are the main ones, you need to find a reliable way" (Krish, 24 October, [DECISIONS.md](DECISIONS.md)).
+
+## Avoid
+
+- Calling a platform working because its tests pass. They never reach it.
+- Quoting the 60% as this week's. It was shown that way for a month (commit 2dfe671).
+- Letting a test skip quietly. The spoken-words and PDF tests were skipped on every pull request until 24 December.
+- Taking the first caption file by name. That is how the Arabic transcript got in (commit 0836186).
+- Reporting "other" when an earlier step gave a real reason (commit 2e129a7).
+- Asking Krish for a log. The recordings pass already sends the log's class names to the engine ([history](history/NOW-changes.md), 28 October).
+
+## Misses that became checks
+
+| Date | What got through | What stops it now |
+|---|---|---|
+| 26 October | Two home computers hung and logged nothing | `tests/test_cw_watch.py`: every run ends and says where it stopped |
+| 28 October | Black windows opened over Krish's work for minutes | `tests/test_cw_windowless.py`, on a real Windows machine |
+| 28 October | A login wall reported as "other" | `tests/test_cw_fetch.py` |
+| 28 October | A second try was given different bytes and would have filed a second copy | `tests/test_cw_watch.py` and `tests/test_cw_cloud.py` |
+| 31 October | An Arabic transcript of an English Short | `tests/test_cw_language.py` and `tests/test_cw_fetch.py` |
+| 21 December | No workflow ran the test suite | The `tests` job in `.github/workflows/checks.yml` |
+| 21 December | One dropped connection ended the whole chain, and a cut-off file passed as whole | `tests/test_cw_fetch.py` |
+| 22 December | A dropped sound file was read by nothing | `tests/test_cw_watch.py` |
+| 24 December | Losing a third of the speech still passed the spoken-words test, which looked for one word | `tests/test_cw_read.py`: at most a quarter of 58 words wrong |
+| 24 December | Two tests were skipped on every pull request | `tests/test_nothing_skipped.py` |
+| 24 December | A picture the text reader had no time for was filed as having no words | `tests/test_cw_read.py`, `UnreadTextTests` |
+| open | A reading of a real post with wrong words, missed captions or missed cuts | no check yet |
+| open | A platform changes its page and a chain stops working | no check yet; the weekly number shows it once a link is pasted |
+
+## Open
+
+- The set of thirty real posts. A session can choose them and draft the answers; a person has to check them. The answers can live in this repository as counts and marks. The media and the words cannot, so running the set needs a private copy on one of Krish's machines.
+- The accuracy mark. Krish sets it, once ten posts have been measured and he can see what 10% and 30% look like.
+- Whether the path still works today. Krish pastes one link; Control Center reads the rest.
+- Whether the worker runs what is on main. Read live on the worker.
+- Which speech kernel is better at telling voices apart. Krish picks from the numbers of `content-watch bench-speech`; no real recording has been through it.
