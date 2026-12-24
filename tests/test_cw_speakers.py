@@ -194,36 +194,36 @@ class VoiceStoreTests(unittest.TestCase):
 
 class TranscriptTests(unittest.TestCase):
     DATA = {
-        "source": "appointment.m4a", "duration": 95.0, "made": "2026-12-04", "model": "turbo", "took_seconds": 20.0,
+        "source": "interview.m4a", "duration": 95.0, "made": "2026-12-04", "model": "turbo", "took_seconds": 20.0,
         "realtime": 4.8, "enrolled": ["Krish"], "names": {},
         "speakers": [{"label": "A", "enrolled": False, "seconds": 50.0, "share": 60, "pitch_hz": 160},
                      {"label": "B", "enrolled": False, "seconds": 25.0, "share": 30, "pitch_hz": 120},
                      {"label": "Krish", "enrolled": True, "seconds": 8.0, "share": 10, "pitch_hz": None}],
-        "turns": [{"speaker": "A", "start": 0.0, "end": 4.0, "text": "I have been unwell."},
+        "turns": [{"speaker": "A", "start": 0.0, "end": 4.0, "text": "I started in spring."},
                   {"speaker": "B", "start": 4.5, "end": 6.0, "text": "Since when?"},
-                  {"speaker": "Krish", "start": 65.0, "end": 67.0, "text": "When is the colonoscopy?"}],
+                  {"speaker": "Krish", "start": 65.0, "end": 67.0, "text": "What came next?"}],
         "words": [],
     }
 
     def test_render_letters_names_and_clock(self):
-        text = transcribe.render(self.DATA, {"A": "Mum"})
-        self.assertIn("**[00:00] Mum:** I have been unwell.", text)
+        text = transcribe.render(self.DATA, {"A": "Alex"})
+        self.assertIn("**[00:00] Alex:** I started in spring.", text)
         self.assertIn("**[00:04] Speaker B:** Since when?", text)
-        self.assertIn("**[01:05] Krish:** When is the colonoscopy?", text)
+        self.assertIn("**[01:05] Krish:** What came next?", text)
         self.assertIn("| Krish | 00:08 | 10% | unknown | enrolled voice |", text)
         self.assertNotIn(chr(0x2014), text)  # no em dashes
 
     def test_relabel_rewrites_without_hearing(self):
         with tempfile.TemporaryDirectory() as tmp:
-            path = Path(tmp) / "appointment.transcript.json"
+            path = Path(tmp) / "interview.transcript.json"
             path.write_text(json.dumps(self.DATA), encoding="utf-8")
             buffer = io.StringIO()
             with redirect_stdout(buffer):
-                code = main(["transcribe", "--relabel", str(path), "--name", "A=Mum", "--name", "B=Doctor"])
+                code = main(["transcribe", "--relabel", str(path), "--name", "A=Alex", "--name", "B=Sam"])
             self.assertEqual(code, 0)
-            text = (Path(tmp) / "appointment.transcript.md").read_text(encoding="utf-8")
-            self.assertIn("**[00:04] Doctor:** Since when?", text)
-            self.assertEqual(json.loads(path.read_text(encoding="utf-8"))["names"], {"A": "Mum", "B": "Doctor"})
+            text = (Path(tmp) / "interview.transcript.md").read_text(encoding="utf-8")
+            self.assertIn("**[00:04] Sam:** Since when?", text)
+            self.assertEqual(json.loads(path.read_text(encoding="utf-8"))["names"], {"A": "Alex", "B": "Sam"})
             with redirect_stdout(io.StringIO()):
                 self.assertEqual(main(["transcribe", "--relabel", str(path), "--name", "Z=Nobody"]), 2)
 
