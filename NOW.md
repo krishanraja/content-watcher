@@ -30,6 +30,7 @@ Its readings feed the content engine, which is a makeyourmindup product, not a M
 
 Lifecycle: beta. Content Watcher is built, merged and installed on the worker and both home computers. All time, 28 links were pasted (27 October to 18 November), 21 became a reading, 19 of them within 15 minutes, and 7 failed (`content_watch_requests` joined to `content_reads`, Supabase, read-only counts, 2026-12-21).
 
+- The two lines in the North Star file that say which of Krish's goals this project helps, and what the project is for, are now plain sentences that make sense to someone who has never seen it. The North Star, its number, target and date are unchanged. (2026-12-25)
 - The North Star file now names the goal of Krish's that this repository serves, and says in one line what the repository is there to do. Its North Star, number, target and date are unchanged. (2026-12-25)
 - `docs/QUALITY_MANUAL.md` now says, for each part, what good means, the check, the last real result and what to try next. Accuracy on real posts has no mark and no check yet. (2026-12-24)
 - A sound file Krish drops in either Inspiration folder is now read like a video's sound is: transcribed on his own machine and sent to the engine. Until 22 December nothing read it, while the content engine's inspiration scan said this repository did. Proven by tests only; no sound has been dropped yet. (2026-12-22)
