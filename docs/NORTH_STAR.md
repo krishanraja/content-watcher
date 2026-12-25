@@ -4,9 +4,9 @@ Status: Current
 Owner: Krish Raja
 Last verified: 2026-11-14
 
-Serves: the goal "The company runs without him" in Krish's goals (ai-harness `state/goals.yaml`), and through it the Ikigai's "use what is around him better": every post Krish pastes becomes measured evidence for his taste ledger and the week's ideas.
+Serves: the goal "Mindmake runs from day to day without him", which is one of Krish's goals (they are kept in ai-harness `state/goals.yaml`). It studies the posts and videos Krish points at, so that his other AI tools learn what he likes without asking him again. The goal comes from this line of his Ikigai, which is his written purpose, in his own words: "A company he owns, delivered through the room."
 
-Job: turn anything Krish points at into a reading his taste record and his makers can use.
+Job: study anything Krish points at, and write down what it does well in a way his other AI tools can use.
 
 > Anything Krish points at, a link or a file, becomes a full text reading on his own machine and a card that asks why he likes it, with no model watching it.
 
