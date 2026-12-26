@@ -208,6 +208,9 @@ def faces(frames: Frames | None) -> dict:
                 "height_share": round(h / frames.height, 3),
                 "centre_x": round((x + w / 2) / frames.width, 3),
                 "eye_line": round((y + 0.4 * h) / frames.height, 3),
+                # the face's box as shares of the frame: left, top, width, height (added 26 December 2026)
+                "box": [round(float(x) / frames.width, 3), round(float(y) / frames.height, 3),
+                        round(float(w) / frames.width, 3), round(float(h) / frames.height, 3)],
             })
         else:
             samples.append({"t": round(frames.time(index), 2)})
@@ -272,20 +275,42 @@ def ocr_image(image: Path, timeout: float = 60) -> dict | None:
             continue
         if confidence < 50 or not re.search(r"[A-Za-z0-9]", word):
             continue
-        lines.setdefault((block, par, line), []).append((int(left), word, int(height)))
+        lines.setdefault((block, par, line), []).append((int(left), word, int(height), int(top), int(width), confidence))
         area += int(width) * int(height)
     ordered = []
     for key in sorted(lines, key=lambda k: (int(k[0]), int(k[1]), int(k[2]))):
         words = sorted(lines[key])
-        text = " ".join(word for _, word, _ in words)
+        text = " ".join(word[1] for word in words)
         if len(re.sub(r"[^A-Za-z0-9]", "", text)) >= 2:
-            ordered.append({"text": text, "height": max(h for _, _, h in words)})
+            ordered.append({"text": text, "height": max(word[2] for word in words), "words": words})
     page_area = (page_w * page_h) or 1
+    wide, tall = page_w or 1, page_h or 1
+
+    def box(left: int, top: int, width: int, height: int) -> dict:
+        return {"x": round(left / wide, 4), "y": round(top / tall, 4), "w": round(width / wide, 4),
+                "h": round(height / tall, 4)}
+
+    word_boxes, line_boxes = [], []
+    for number, line in enumerate(ordered):
+        left = min(word[0] for word in line["words"])
+        top = min(word[3] for word in line["words"])
+        right = max(word[0] + word[4] for word in line["words"])
+        bottom = max(word[3] + word[2] for word in line["words"])
+        line_boxes.append({"text": line["text"], **box(left, top, right - left, bottom - top),
+                           "size": round(line["height"] / tall, 4)})
+        word_boxes += [{"text": word[1], "line": number, **box(word[0], word[3], word[4], word[2]),
+                        "conf": int(round(word[5]))} for word in line["words"]]
     return {
         "text": "\n".join(line["text"] for line in ordered),
         "lines": [line["text"] for line in ordered],
         "text_area_share": round(area / page_area, 3),
         "biggest_line_share": round(max((line["height"] for line in ordered), default=0) / (page_h or 1), 3),
+        # Added 26 December 2026: where each word and each line sits, as shares of the picture's width and height
+        # (x and y are the left and top edges), and how big it is. `size` is a line's tallest word as a share of
+        # the picture's height. Nothing above is changed by these.
+        "page": {"width": page_w, "height": page_h},
+        "boxes": word_boxes,
+        "line_boxes": line_boxes,
     }
 
 

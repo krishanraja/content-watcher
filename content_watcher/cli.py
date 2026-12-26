@@ -45,11 +45,15 @@ def _timeline(args: argparse.Namespace) -> int:
 
     folder, built = build_standalone(
         Path(args.path).expanduser().resolve(), Path(args.out).expanduser().resolve(), profile=args.profile,
-        whisper_model=args.whisper or Config.load().whisper_model, max_stills=args.max,
+        whisper_model=args.whisper or Config.load().whisper_model, max_stills=args.max, measures=not args.lean,
     )
     data = built.data
     print(f"{data['counts']['stills']} stills ({data['counts']['images']} pictures), profile {data['profile']}, "
           f"{len(data['ux_signals'])} UX signals")
+    if "shots" in data:
+        counts = (data.get("event_map") or {}).get("counts") or {}
+        print(f"{len(data['shots'])} shots, {len(data['word_timings'])} timed words, "
+              f"{len(data['screen_text_track'])} screen text layouts, {sum(counts.values())} screen events")
     print(f"  {folder / 'timeline.md'}")
     print(f"  {folder / 'stills'}")
     return 0
@@ -178,6 +182,59 @@ def _cuts(args: argparse.Namespace) -> int:
     return 0
 
 
+def _events(args: argparse.Namespace) -> int:
+    """One video's event map, printed as JSON, or written with a strip picture when --out is given."""
+    import re
+
+    from video_compression.ffmpeg import probe_media
+
+    from .read import events
+
+    path = Path(args.path).expanduser().resolve()
+    grid = re.fullmatch(r"(\d+)x(\d+)", args.grid or "")
+    if not grid or int(grid.group(1)) < 1 or int(grid.group(2)) < 1:
+        print(f"Failed: --grid must be COLSxROWS, for example 4x4, not {args.grid!r}")
+        return 2
+    cells = (int(grid.group(1)), int(grid.group(2)))
+    try:
+        info = probe_media(path)
+        end = info.duration_seconds if args.end is None else min(args.end, info.duration_seconds)
+        if end - args.start <= 0:
+            print("Failed: --end must be after --start")
+            return 2
+        found = events.event_map(path, duration=info.duration_seconds, fps=info.fps, width=info.width,
+                                 height=info.height, has_audio=info.has_audio, start=args.start, end=end,
+                                 grid=cells, thr=args.thr)
+        result = {"file": path.name, **found}
+        if args.out:
+            out = Path(args.out).expanduser().resolve()
+            out.mkdir(parents=True, exist_ok=True)
+            target = out / f"{path.stem}.events.json"
+            strip = out / f"{path.stem}.events.png"
+            if target.exists() or strip.exists():
+                print(f"Failed: {target} or its strip picture already exists")
+                return 2
+            if end - args.start <= events.STRETCH_S:
+                shown = events.detect_in_video(path, fps=info.fps, width=info.width, height=info.height,
+                                               start=args.start, end=end, grid=cells, thr=args.thr)
+                made = events.draw_strip(path, shown, strip, fps=info.fps, width=info.width, height=info.height)
+                result["strip"] = made.name if made else None
+            else:
+                result["strip"] = None  # a strip shows one stretch of up to 40 s: give --start and --end for one
+            target.write_text(json.dumps(result, indent=2), encoding="utf-8")
+            counts = found["counts"]
+            print(", ".join(f"{count} {kind}" for kind, count in counts.items()) + f"; {len(found['windows'])} windows")
+            print(f"  {target}")
+            if result["strip"]:
+                print(f"  {strip}")
+            return 0
+    except Exception as exc:  # noqa: BLE001 - say what went wrong in one line
+        print(f"Failed: {exc}")
+        return 2
+    print(json.dumps(result, indent=2))
+    return 0
+
+
 def _bench_cuts(args: argparse.Namespace) -> int:
     """Both cut finders on clips whose cuts are known: prints the table and writes a local JSON report."""
     from . import cutbench
@@ -297,7 +354,22 @@ def build_parser() -> argparse.ArgumentParser:
                           help="ux for a narrated screen recording, social for a reel (default: decide from the video)")
     timeline.add_argument("--max", type=int, help="most stills to keep (default 120 for ux, 40 for social)")
     timeline.add_argument("--whisper", help="faster-whisper model size (default from config, small)")
+    timeline.add_argument("--lean", action="store_true",
+                          help="only the stills and the words: leave out the word boxes, word timings, face "
+                          "samples, cuts by frame, each shot's grade and motion energy, and the event map")
     timeline.set_defaults(func=_timeline)
+
+    events = sub.add_parser("events", help="a video's event map: what appears, changes, flashes and holds in each "
+                            "part of the frame, with the sound's onsets and beats (JSON, local only)")
+    events.add_argument("path")
+    events.add_argument("--start", type=float, default=0.0, help="first second (default 0)")
+    events.add_argument("--end", type=float, help="last second (default: the end)")
+    events.add_argument("--grid", default="4x4", help="split the frame into COLSxROWS cells (default 4x4)")
+    events.add_argument("--thr", type=float, default=5.0,
+                        help="mean grey-level change that counts as an appear or a cut (default 5)")
+    events.add_argument("--out", help="a folder to write events.json into, with a strip picture of each event's "
+                        "frame before and frame after (default: print the JSON and write nothing)")
+    events.set_defaults(func=_events)
 
     audio = sub.add_parser("audio", help="a video's audio track as its own file, with ffmpeg alone (no AI)")
     audio.add_argument("path")

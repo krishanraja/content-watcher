@@ -153,6 +153,17 @@ class FeedbackLaneTests(unittest.TestCase):
         self.assertEqual(self.video.read_bytes(), before)
         self.assertEqual(sorted(p.name for p in self.bugs.iterdir()), ["run.mp4"])
 
+    def test_a_feedback_timeline_costs_and_holds_what_it_always_did(self):
+        # The standalone command keeps word boxes, cuts by frame, shot grades and an event map since 26 December
+        # 2026; this lane asks for none of them, so a feedback recording is read as fast as before.
+        self.run_once(self.job(), put=fake_put([]))
+        made = list((self.state / "feedback" / ID).glob("*/timeline.json"))
+        self.assertEqual(len(made), 1)
+        data = json.loads(made[0].read_text(encoding="utf-8"))
+        for added in ("word_timings", "face_samples", "screen_text_track", "cuts", "shots", "event_map"):
+            self.assertNotIn(added, data)
+        self.assertTrue(all("text_boxes" not in entry for entry in data["entries"]))
+
     def test_a_recording_not_synced_yet_goes_back_to_the_queue(self):
         stub, counts = self.run_once(self.job(drive_path="Ventures/Bugs & Issues/later.mp4"))
         self.assertEqual(stub.paths(), ["/api/ux-feedback/claim", "/api/ux-feedback/report"])

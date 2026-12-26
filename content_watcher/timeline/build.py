@@ -31,6 +31,7 @@ class Built:
     data: dict
     stills: list[Path] = field(default_factory=list)
     words: audio.Heard | None = None
+    caption_samples: list[dict] = field(default_factory=list)  # every frame the screen text was read on
 
 
 def budget_for(profile: str) -> float:
@@ -115,7 +116,9 @@ def timeline(path: Path, *, profile: str, duration: float, heard: audio.Heard, c
              spans: list[tuple[float, float]], frames, workdir: Path, face_samples: list[dict] | None = None,
              camera_moves: list[dict] | None = None, post: dict | None = None, captions: Path | None = None,
              has_audio: bool = True, whisper_model: str | None = None, profile_reason: str = "",
-             budget_s: float | None = None, max_stills: int | None = None) -> Built:
+             budget_s: float | None = None, max_stills: int | None = None, keep_layout: bool = False) -> Built:
+    """`keep_layout` (the standalone command only) keeps where each on-screen word sits on every still as
+    `text_boxes`; a reading's timeline leaves it out, so the stored row stays the size it was."""
     from ..read.reader import _layout
 
     config = moments.PROFILES[profile]
@@ -175,7 +178,7 @@ def timeline(path: Path, *, profile: str, duration: float, heard: audio.Heard, c
             # The narrator talks over a screen that has not changed: the same picture, not another copy of it.
             image = last_image[1]
             entry["same_as"] = image["index"]
-            for key in ("file", "still_sha256", "screen_text", "colours", "layout_ocr"):
+            for key in ("file", "still_sha256", "screen_text", "colours", "layout_ocr", "text_boxes"):
                 if key in image:
                     entry[key] = image[key]
         else:
@@ -192,12 +195,16 @@ def timeline(path: Path, *, profile: str, duration: float, heard: audio.Heard, c
                         unmeasured.append("screen_text")
                     entry["layout_ocr"] = found_text
                     entry["screen_text"] = (found_text or {}).get("text", "")
+                    if keep_layout and found_text:
+                        entry["text_boxes"] = _text_boxes(found_text, moment.t)
             last_image = (grey, entry)
         if profile == "social" and samples:
             shown = [s for s in samples if s["t"] <= moment.t + 0.25]
             if shown:
                 entry["screen_text"] = shown[-1]["text"]
                 entry["layout_ocr"] = shown[-1]["ocr"]
+                if keep_layout and shown[-1]["ocr"]:
+                    entry["text_boxes"] = _text_boxes(shown[-1]["ocr"], shown[-1]["t"])
         said, near, sentence = _said(words, moment.t)
         entry["said"] = said
         entry["words"] = near
@@ -235,7 +242,31 @@ def timeline(path: Path, *, profile: str, duration: float, heard: audio.Heard, c
         "unmeasured": sorted(set(unmeasured)),
         "entries": entries,
     }
-    return Built(data, stills, words)
+    return Built(data, stills, words, samples)
+
+
+def _text_boxes(ocr: dict, t: float) -> dict:
+    """Where the words on screen sit, from one text reading: the time of the frame that was read, its size in
+    pixels, each line and each word with its box (left, top, width and height as shares of the picture)."""
+    return {"t": round(t, 2), "page": ocr.get("page"), "lines": ocr.get("line_boxes") or [],
+            "words": ocr.get("boxes") or []}
+
+
+def _text_track(samples: list[dict]) -> list[dict]:
+    """Every change of the words on screen with their layout, from the frames read about twice a second. A frame
+    whose words and line positions repeat the frame before it is left out."""
+    track: list[dict] = []
+    previous = None
+    for sample in samples:
+        ocr = sample.get("ocr")
+        if not ocr or not ocr.get("text"):
+            previous = None
+            continue
+        key = (ocr["text"], tuple((line["x"], line["y"]) for line in ocr.get("line_boxes") or []))
+        if key != previous:
+            track.append({"text": ocr["text"], **_text_boxes(ocr, sample["t"])})
+        previous = key
+    return track
 
 
 def _signal_summary(entries: list[dict]) -> list[dict]:
@@ -275,11 +306,80 @@ def _free_folder(base: Path) -> Path:
     raise FileExistsError(base)
 
 
+def _measures(path: Path, built: Built, *, info, duration: float, spans: list[tuple[float, float]],
+              cut_detail: dict | None, cut_times: list[float], face_samples: list[dict] | None,
+              camera_moves: list[dict] | None) -> None:
+    """What the standalone timeline keeps beyond its stills (added 26 December 2026): every word's timing, every
+    face sample, the words on screen as a layout track, the cuts by frame, each shot with its camera setup, grade
+    and motion energy, and the event map with the sound's onsets and beats. A measure that fails is named in
+    `unmeasured`; it never fails the timeline."""
+    from ..read import events, look
+
+    data = built.data
+    unmeasured = set(data.get("unmeasured") or [])
+    data["word_timings"] = list(built.words.words) if built.words else []
+    data["face_samples"] = face_samples if face_samples is not None else []
+    if face_samples is None:
+        unmeasured.add("faces")
+    data["screen_text_track"] = _text_track(built.caption_samples)
+    if cut_detail:
+        data["cuts"] = {"finder": "frame_difference", **{k: cut_detail[k] for k in ("fps", "frames", "every_frame")},
+                        "cuts": cut_detail["cuts"], "not_cuts": cut_detail["not_cuts"]}
+    else:
+        data["cuts"] = {"finder": "scene_score", "cuts": [{"t": t} for t in cut_times], "not_cuts": None}
+        unmeasured.add("frame_cuts")
+    try:
+        looks = look.shot_looks(path, spans, duration=duration, width=info.width, height=info.height)
+    except Exception:  # noqa: BLE001
+        looks = [None] * len(spans)
+    if any(found is None for found in looks):
+        unmeasured.add("shot_look")
+    try:
+        energy = look.shot_energy(look.energy_curve(path, width=info.width, height=info.height), spans)
+    except Exception:  # noqa: BLE001
+        energy = None
+        unmeasured.add("motion_energy")
+    measured = (cut_detail or {}).get("shots") or []
+    details = (cut_detail or {}).get("cuts") or []
+    shots = []
+    for index, (start, end) in enumerate(spans):
+        shot: dict = {"index": index, "start": round(start, 3), "end": round(end, 3), "seconds": round(end - start, 2)}
+        if len(measured) == len(spans):
+            shot["continues"] = measured[index].get("continues")
+            if index and index - 1 < len(details):
+                shot["cut_in"] = details[index - 1]
+        move = next((m for m in camera_moves or [] if abs(m["start"] - start) < 0.01), None)
+        if move:
+            shot["move"] = move["kind"]
+        shot["look"] = looks[index]
+        shot["motion_energy"] = energy[index] if energy is not None else None
+        shots.append(shot)
+    data["shots"] = shots
+    if duration > events.MAP_MAX_S:
+        unmeasured.add("event_map")  # too long to map whole: `content-watch events` maps a part of it
+    else:
+        try:
+            known = None
+            if cut_detail and cut_detail["every_frame"]:
+                # The cut finder has read every frame already: its cuts confirm the map's, with no second pass.
+                known = {cut["frame"] + k for cut in cut_detail["cuts"] for k in range(cut.get("frames", 1))}
+            data["event_map"] = events.event_map(path, duration=duration, fps=info.fps, width=info.width,
+                                                 height=info.height, has_audio=info.has_audio, known_cuts=known)
+            if info.has_audio and data["event_map"]["sound"] is None:
+                unmeasured.add("sound_events")
+        except Exception:  # noqa: BLE001
+            unmeasured.add("event_map")
+    data["unmeasured"] = sorted(unmeasured)
+
+
 def build_standalone(path: Path, out: Path, *, profile: str = "auto", whisper_model: str | None = None,
                      captions: Path | None = None, max_stills: int | None = None,
-                     budget_s: float | None = None) -> tuple[Path, Built]:
+                     budget_s: float | None = None, measures: bool = True) -> tuple[Path, Built]:
     """A timeline of one file into its own new folder under `out`: timeline.json, timeline.md and stills/.
-    It writes nowhere else: no engine, no filing, no watch state, and never over an earlier folder."""
+    It writes nowhere else: no engine, no filing, no watch state, and never over an earlier folder.
+
+    With `measures` (the default) the JSON also keeps what a rebuild of the video needs: see `_measures`. The
+    feedback lane passes False, so a feedback recording costs what it always did."""
     from .render import render_timeline_md
 
     path = Path(path)
@@ -305,12 +405,13 @@ def build_standalone(path: Path, out: Path, *, profile: str = "auto", whisper_mo
         cuts_per_min=len(cut_times) / minutes if minutes else 0.0,
     )
     work = folder / "stills"
+    moves = visual.camera_moves(frames, spans) if chosen == "social" or measures else None
     built = timeline(
         path, profile=chosen, duration=duration, heard=heard, cuts=cut_times, spans=spans, frames=frames,
         workdir=work, face_samples=face_samples,
-        camera_moves=visual.camera_moves(frames, spans) if chosen == "social" else None,
+        camera_moves=moves if chosen == "social" else None,
         captions=captions, has_audio=info.has_audio, whisper_model=whisper_model, profile_reason=reason,
-        budget_s=budget_s, max_stills=max_stills,
+        budget_s=budget_s, max_stills=max_stills, keep_layout=measures,
     )
     leftovers = work / "captions"
     if leftovers.is_dir() and not any(leftovers.iterdir()):
@@ -321,6 +422,10 @@ def build_standalone(path: Path, out: Path, *, profile: str = "auto", whisper_mo
         built.data["heard"] = {"heard": heard.heard, "heard_class": heard.heard_class}
     # On its own the timeline is the whole record of a feedback session, so it keeps everything that was said.
     built.data["sentences"] = moments.sentences(built.words) if built.words else []
+    if measures:
+        built.data["source"].update({"duration_s": round(duration, 3), "fps": round(info.fps, 3)})
+        _measures(path, built, info=info, duration=duration, spans=spans, cut_detail=cut_detail, cut_times=cut_times,
+                  face_samples=face_samples, camera_moves=moves)
     (folder / "timeline.json").write_text(json.dumps(built.data, indent=2, ensure_ascii=False), encoding="utf-8")
     (folder / "timeline.md").write_text(render_timeline_md(built.data), encoding="utf-8")
     return folder, built
