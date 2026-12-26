@@ -138,7 +138,8 @@ def read_video(path: Path, *, post: Post | None = None, captions: Path | None = 
         # Added 26 December 2026: what the frame-difference finder knows beyond the cut times.
         data["shots"]["cut_details"] = cut_detail["cuts"]
         data["shots"]["not_cuts"] = cut_detail["not_cuts"]
-        data["shots"]["frames_read"] = {key: cut_detail[key] for key in ("fps", "frames", "every_frame")}
+        data["shots"]["frames_read"] = {key: cut_detail[key] for key in
+                                         ("fps", "frames", "every_frame", "timed_by", "uneven_frames")}
         if len(cut_detail["shots"]) == len(spans):
             for shot, measured in zip(data["shots"]["list"], cut_detail["shots"]):
                 if "continues" in measured:

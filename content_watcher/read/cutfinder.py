@@ -84,10 +84,11 @@ def frame_changes(frames) -> list[float]:
     """Each frame's mean change in grey levels from the frame before; the first frame's is 0."""
     numpy = _numpy()
     frames = as_frames(frames)
-    if len(frames) < 2:
-        return [0.0] * len(frames)
-    diffs = numpy.abs(frames[1:].astype(numpy.int16) - frames[:-1].astype(numpy.int16)).mean(axis=1)
-    return [0.0, *(float(d) for d in diffs)]
+    out = [0.0] * min(len(frames), 1)
+    for begin in range(1, len(frames), 4096):  # a block at a time, so a long film is never copied whole
+        block = frames[begin - 1:begin + 4096].astype(numpy.int16)
+        out += [float(d) for d in numpy.abs(block[1:] - block[:-1]).mean(axis=1)]
+    return out
 
 
 def _median(values: list[float]) -> float:
@@ -286,14 +287,47 @@ def signatures(path: Path, *, fps: float | None = None, timeout: float = 900):
         return None
     ffmpeg = tools.need("ffmpeg")
     chain = ([f"fps={fps}"] if fps else []) + [f"scale={SIG_W}:{SIG_H}:flags=area", "format=gray"]
+    # Without a frame rate asked for, each frame the file holds comes out once: ffmpeg would otherwise repeat
+    # frames to even out a film whose frames are unevenly spaced, and the copies would read as a held picture.
     raw = tools.run_bytes(
         [ffmpeg, "-nostdin", "-hide_banner", "-loglevel", "error", "-i", path, "-an", "-vf", ",".join(chain),
-         "-f", "rawvideo", "-"],
+         *([] if fps else ["-fps_mode", "passthrough"]), "-f", "rawvideo", "-"],
         timeout=timeout,
     )
     size = SIG_W * SIG_H
     count = len(raw) // size
-    return numpy.frombuffer(raw[: count * size], dtype=numpy.uint8).reshape(count, size)
+    return numpy.frombuffer(raw, dtype=numpy.uint8, count=count * size).reshape(count, size)
+
+
+def frame_times(path: Path, timeout: float = 120) -> list[float] | None:
+    """When each frame of the first video stream is shown, in seconds from the start of the file, read from the
+    file's own timestamps without decoding a picture. None when they cannot be read. With these a cut in a film
+    whose frames are unevenly spaced (most phone and screen recordings) is timed where it really is."""
+    ffprobe = tools.which("ffprobe")
+    if not ffprobe:
+        return None
+    ran = tools.run([ffprobe, "-v", "error", "-select_streams", "v:0", "-show_entries",
+                     "packet=pts_time:format=start_time", "-of", "json", path], timeout=timeout)
+    if ran.returncode != 0:
+        return None
+    try:
+        import json
+
+        data = json.loads(ran.stdout or "{}")
+        begins = float((data.get("format") or {}).get("start_time") or 0.0)
+        times = sorted(float(packet["pts_time"]) for packet in data.get("packets") or [])
+    except (KeyError, TypeError, ValueError):
+        return None
+    return [max(0.0, t - begins) for t in times] or None
+
+
+def uneven(times: list[float] | None) -> bool:
+    """Whether a film's frames are unevenly spaced: some gap between frames is over half as long again as the usual."""
+    if not times or len(times) < 3:
+        return False
+    gaps = sorted(b - a for a, b in zip(times, times[1:]))
+    usual = gaps[len(gaps) // 2]
+    return usual > 0 and gaps[-1] > 1.5 * usual
 
 
 def frame_cuts(path: Path, *, duration: float, fps: float, margin: float = 0.1, min_gap: float = 0.05,
@@ -312,14 +346,20 @@ def frame_cuts(path: Path, *, duration: float, fps: float, margin: float = 0.1, 
     frames = signatures(path, fps=None if wanted == fps else round(wanted, 3), timeout=timeout)
     if frames is None or len(frames) < 2:
         return None
-    # A variable frame rate file decodes a different number of frames than rate x length: time each frame by the
-    # share of the film it sits at, which is right for a steady rate and close for an uneven one.
+    # Each frame is timed by the file's own timestamp when there is one a frame. Failing that, by its number over
+    # the frame rate; and when the film decodes a different number of frames than rate x length (an uneven frame
+    # rate), by the share of the film it sits at.
     rate = wanted
-    if abs(len(frames) / duration - wanted) > 0.02 * wanted:
+    times = frame_times(path) if wanted == fps else None
+    if times is not None and len(times) != len(frames):
+        times = None
+    if times is not None and len(times) > 1 and times[-1] > times[0]:
+        rate = (len(times) - 1) / (times[-1] - times[0])
+    elif abs(len(frames) / duration - wanted) > 0.02 * wanted:
         rate = len(frames) / duration
 
     def at(frame: int) -> float:
-        return round(frame / rate, 3)
+        return round(times[frame], 3) if times is not None else round(frame / rate, 3)
 
     classified = classified_cuts(frames)
     found: list[dict] = []
@@ -347,6 +387,8 @@ def frame_cuts(path: Path, *, duration: float, fps: float, margin: float = 0.1, 
         "fps": round(rate, 3),
         "frames": int(len(frames)),
         "every_frame": wanted == fps,
+        "timed_by": "timestamps" if times is not None else "frame_rate",
+        "uneven_frames": uneven(times),
         "cuts": cuts,
         "not_cuts": not_cuts,
         "shots": shots,

@@ -152,11 +152,15 @@ def energy_curve(path: Path, *, width: int, height: int, start: float = 0.0, sec
 
 def shot_energy(curve: list[float], spans: list[tuple[float, float]]) -> list[dict | None]:
     """Each shot's share of the energy curve, leaving out the pair of frames a cut falls between."""
+    import math
+
     half = 0.5 / ENERGY_RATE
     results: list[dict | None] = []
     for start, end in spans:
-        inside = [value for k, value in enumerate(curve)
-                  if k / ENERGY_RATE >= start + half and (k + 1) / ENERGY_RATE <= end - half]
+        # entry k runs from k/12 s to (k+1)/12 s: keep those that lie inside the shot, half a step clear of its ends
+        first = max(0, math.ceil((start + half) * ENERGY_RATE - 1e-9))
+        last = math.floor((end - half) * ENERGY_RATE + 1e-9) - 1
+        inside = curve[first:last + 1] if last >= first else []
         if not inside:
             results.append(None)
             continue

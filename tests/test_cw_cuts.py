@@ -325,8 +325,49 @@ class FrameCutsOnVideoTests(unittest.TestCase):
         self.assertEqual([c["frame"] for c in found["cuts"]], [50, 75])
         self.assertEqual([c["t"] for c in found["cuts"]], [2.0, 3.0])
         self.assertEqual([s.get("continues") for s in found["shots"]], [None, None, 0])
-        self.assertEqual((found["method"], found["fps"], found["frames"], found["every_frame"]),
-                         ("frame_difference", 25.0, 125, True))
+        self.assertEqual((found["method"], found["fps"], found["frames"], found["every_frame"], found["timed_by"]),
+                         ("frame_difference", 25.0, 125, True, "timestamps"))
+
+    def test_a_film_with_uneven_frames_is_timed_by_its_own_timestamps(self):
+        # 25 frames a second for 2 s, then the same picture source at 5 frames a second for 2 s: the cut is frame
+        # 50 at 2.0 s, and a second cut ten frames later is at 4.0 s, not at the 2.4 s a steady rate would give.
+        clip = self.root / "uneven.mkv"
+        ffmpeg("-f", "lavfi", "-t", "2", "-i", "testsrc=size=320x180:rate=25",
+               "-f", "lavfi", "-t", "2", "-i", "mandelbrot=size=320x180:rate=5",
+               "-f", "lavfi", "-t", "1", "-i", "smptehdbars=size=320x180:rate=25",
+               "-filter_complex", "[0][1][2]concat=n=3:v=1[v]", "-map", "[v]", "-fps_mode", "vfr",
+               "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", str(clip))
+        times = cutfinder.frame_times(clip)
+        self.assertEqual(len(times), 50 + 10 + 25)
+        self.assertAlmostEqual(times[60], 4.0, delta=0.01)
+        found = visual.frame_cuts(clip, duration=5.0, fps=17.0)
+        self.assertEqual((found["timed_by"], found["uneven_frames"], found["frames"]), ("timestamps", True, 85))
+        self.assertEqual([c["frame"] for c in found["cuts"]], [50, 60])
+        self.assertEqual([c["t"] for c in found["cuts"]], [2.0, 4.0])
+        self.assertTrue(cutfinder.uneven(times))
+        self.assertFalse(cutfinder.uneven(cutfinder.frame_times(self.clip)))
+        self.assertFalse(cutfinder.uneven(None))
+
+    def test_the_event_map_of_a_film_with_uneven_frames_is_read_at_a_steady_rate(self):
+        from content_watcher.read import events
+
+        clip = self.root / "uneven-events.mkv"
+        ffmpeg("-f", "lavfi", "-t", "2", "-i", "color=c=0x101830:s=320x180:r=25",
+               "-f", "lavfi", "-t", "2", "-i", "color=c=0x103018:s=320x180:r=5",
+               "-filter_complex", "[0][1]concat=n=2:v=1[v]", "-map", "[v]", "-fps_mode", "vfr",
+               "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", str(clip))
+        found = events.event_map(clip, duration=4.0, fps=15.0, width=320, height=180, has_audio=False)
+        self.assertTrue(found["evened_out"])
+        self.assertEqual([e["t"] for e in found["events"] if e["type"] == "cut"], [2.0])
+        steady = events.event_map(self.clip, duration=5.0, fps=25.0, width=640, height=360, has_audio=False)
+        self.assertFalse(steady["evened_out"])
+
+    def test_without_timestamps_a_frame_is_timed_by_the_frame_rate(self):
+        with mock.patch.object(cutfinder, "frame_times", return_value=None):
+            found = visual.frame_cuts(self.clip, duration=5.0, fps=25.0)
+        self.assertEqual((found["timed_by"], [c["t"] for c in found["cuts"]]), ("frame_rate", [2.0, 3.0]))
+        with mock.patch.object(cutfinder, "frame_times", return_value=[0.0, 0.04]):  # not one a frame: not trusted
+            self.assertEqual(visual.frame_cuts(self.clip, duration=5.0, fps=25.0)["timed_by"], "frame_rate")
 
     def test_a_cut_at_the_very_edge_of_the_film_is_left_out_as_the_reading_always_did(self):
         found = cutfinder.frame_cuts(self.clip, duration=5.0, fps=25.0, margin=2.5)
@@ -366,7 +407,8 @@ class FrameCutsOnVideoTests(unittest.TestCase):
         self.assertEqual(shots["cuts"], [2.0, 3.0])
         self.assertEqual([c["frame"] for c in shots["cut_details"]], [50, 75])
         self.assertEqual(shots["not_cuts"], [])
-        self.assertEqual(shots["frames_read"], {"fps": 25.0, "frames": 125, "every_frame": True})
+        self.assertEqual(shots["frames_read"], {"fps": 25.0, "frames": 125, "every_frame": True,
+                                                "timed_by": "timestamps", "uneven_frames": False})
         self.assertEqual(shots["list"][2]["continues"], 0)
         self.assertNotIn("continues", shots["list"][1])
         self.assertIn("back to the camera setup of shot 1", reading.read_md)
@@ -391,6 +433,29 @@ class FrameCutsOnVideoTests(unittest.TestCase):
         self.assertEqual([c["t"] for c in printed["cuts"]], [2.0, 3.0])
         self.assertEqual(len(printed["scene_score_cuts"]), 2)
         self.assertEqual(printed["file"], "three.mp4")
+
+
+class DoctorTests(unittest.TestCase):
+    def test_doctor_says_which_cut_finder_readings_use(self):
+        from content_watcher import doctor
+        from content_watcher.config import Config
+
+        def row():
+            with tempfile.TemporaryDirectory(prefix="cw-doctor-test-") as home, \
+                    mock.patch.dict("os.environ", {"CONTENT_WATCH_HOME": home}):
+                return next(r for r in doctor.checks(Config()) if r["check"] == "cut finder")
+
+        default = row()
+        self.assertEqual((default["ok"], default["required"]), (numpy is not None, False))
+        self.assertIn("frame by frame (the default)", default["detail"])
+        with mock.patch.dict("os.environ", {"CONTENT_WATCH_CUT_FINDER": "scene_score"}):
+            asked = row()
+        self.assertTrue(asked["ok"])
+        self.assertIn("ffmpeg's scene score", asked["detail"])
+        with mock.patch.object(doctor, "_module_version", return_value=None):
+            missing = row()
+        self.assertFalse(missing["ok"])
+        self.assertIn("numpy is missing", missing["detail"])
 
 
 class ScoreTests(unittest.TestCase):

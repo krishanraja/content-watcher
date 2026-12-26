@@ -180,8 +180,8 @@ def verdict(rows: list[dict]) -> dict:
             "rule": "more true cuts found and no more false cuts than the scene score"}
 
 
-def bench(out: Path, *, clip: Path | None = None, clip_cuts: list[float] | None = None, keep: bool = False,
-          only: list[str] | None = None) -> tuple[Path, dict]:
+def bench(out: Path, *, clip: Path | None = None, clip_cuts: list[float] | None = None,
+          keep: bool = False) -> tuple[Path, dict]:
     """Draw every test clip (or score one hand-marked clip), run both finders and write `cut-bench.json`."""
     out = Path(out)
     out.mkdir(parents=True, exist_ok=True)
@@ -201,8 +201,6 @@ def bench(out: Path, *, clip: Path | None = None, clip_cuts: list[float] | None 
         work.mkdir(parents=True, exist_ok=True)
         try:
             for case in cases():
-                if only and case["name"] not in only:
-                    continue
                 path = draw(case, work / f"{case['name']}.mp4")
                 rows.append(_row(case["name"], case["what"], case["cuts"], case["traps"], case["tolerance"],
                                  _measure(path)))

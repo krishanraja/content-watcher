@@ -81,13 +81,22 @@ def _level(numpy, frame, rect) -> tuple[float, float]:
     return (float(region.mean()), float(region.std())) if region.size else (0.0, 0.0)
 
 
-def _changes(numpy, grey, rect) -> list[float]:
-    """Each frame's change from the one before inside `rect` (frame 0: 0)."""
+def _deltas(numpy, grey):
+    """Every pixel's change from the frame before, for the whole run: frames x height x width, the first all 0.
+    Built a block at a time, so the run is held twice over and no more."""
+    delta = numpy.zeros(grey.shape, dtype=numpy.uint8)
+    for begin in range(1, len(grey), 256):
+        block = grey[begin - 1:begin + 256].astype(numpy.int16)
+        delta[begin:begin + len(block) - 1] = numpy.abs(block[1:] - block[:-1])
+    return delta
+
+
+def _changes(numpy, delta, rect) -> list[float]:
+    """Each frame's mean change from the one before inside `rect` (frame 0: 0), from `_deltas`."""
     x0, y0, x1, y1 = rect
-    if len(grey) < 2 or x1 <= x0 or y1 <= y0:
-        return [0.0] * len(grey)
-    region = grey[:, y0:y1, x0:x1].astype(numpy.int16)
-    return [0.0, *(float(v) for v in numpy.abs(region[1:] - region[:-1]).mean(axis=(1, 2)))]
+    if x1 <= x0 or y1 <= y0:
+        return [0.0] * len(delta)
+    return [float(v) for v in delta[:, y0:y1, x0:x1].mean(axis=(1, 2))]
 
 
 def _bursts(d: list[float]) -> list[list[int]]:
@@ -140,10 +149,10 @@ def _groups(items: list, near) -> list[list]:
     return list(out.values())
 
 
-def _cut_frames(numpy, grey, cut_cells: list[dict], thr: float):
+def _cut_frames(numpy, grey, delta, cut_cells: list[dict], thr: float):
     """Frames where 70% of the cells change by `thr` or more at once. Two such frames a frame or two apart whose
     second returns to the picture before the first are a flash, not two cuts."""
-    d = [_changes(numpy, grey, cell["rect"]) for cell in cut_cells]
+    d = [_changes(numpy, delta, cell["rect"]) for cell in cut_cells]
     whole = [0, 0, grey.shape[2], grey.shape[1]]
     hits = [i for i in range(1, len(grey)) if sum(1 for series in d if series[i] >= thr) >= CUT_SHARE * len(cut_cells)]
     cuts: list[list[int]] = []
@@ -163,14 +172,14 @@ def _cut_frames(numpy, grey, cut_cells: list[dict], thr: float):
     return cuts, flashes, d
 
 
-def _bursting(numpy, grey, regions: list[dict], skip, thr: float, fps: float):
+def _bursting(numpy, grey, delta, regions: list[dict], skip, thr: float, fps: float):
     """Each region's bursts outside the cuts and flashes, split into steps, local flashes and other motion."""
     settle = _js_round(HOLD_S * fps)
     steps, flashes, moves = [], [], []
     count = len(grey)
     for ci, cell in enumerate(regions):
         rect = cell["rect"]
-        d = _changes(numpy, grey, rect)
+        d = _changes(numpy, delta, rect)
         for a, b in _bursts(d):
             if skip(a, b):
                 continue
@@ -205,6 +214,8 @@ def detect(grey, *, fps: float, first_frame: int = 0, grid: tuple[int, int] | No
     if count < 3:
         return {"fps": fps, "frames": count, "events": [], "shown": []}
     height, width = grey.shape[1], grey.shape[2]
+    delta = _deltas(numpy, grey)
+    whole_delta = delta if whole is None else _deltas(numpy, numpy.asarray(whole))
     whole = grey if whole is None else numpy.asarray(whole)
     whole_h = whole.shape[1]
     roi = roi or [0, 0, width, height]
@@ -215,7 +226,7 @@ def detect(grey, *, fps: float, first_frame: int = 0, grid: tuple[int, int] | No
     # Cuts are read on the whole frame: the grid's own cells, or with one region a 4 x 4 grid of the whole frame.
     cols, rows = grid or (CUT_GRID, CUT_GRID)
     cut_cells = grid_cells(cols, rows, EVENT_W, whole_h)
-    cuts, cut_flashes, cut_d = _cut_frames(numpy, whole, cut_cells, thr)
+    cuts, cut_flashes, cut_d = _cut_frames(numpy, whole, whole_delta, cut_cells, thr)
     # A fast handheld move or whip changes most cells on frame after frame: motion, not a run of cuts. A cut is one
     # the frame-difference finder also finds, or a change that stands alone in time.
     real = real_cuts or set()
@@ -230,7 +241,7 @@ def detect(grey, *, fps: float, first_frame: int = 0, grid: tuple[int, int] | No
     def covered(a: int, b: int) -> bool:
         return any(x <= b and a <= y for x, y in [*cuts, *cut_flashes])
 
-    steps, flashes, moves = _bursting(numpy, grey, regions, covered, thr, fps)
+    steps, flashes, moves = _bursting(numpy, grey, delta, regions, covered, thr, fps)
     columns = grid[0] if grid else 1
 
     def touching(s: dict, o: dict) -> bool:
@@ -272,7 +283,7 @@ def detect(grey, *, fps: float, first_frame: int = 0, grid: tuple[int, int] | No
     move_events = [event(group, "change", max(s["peak"] for s in group)) for group in _groups(moves, overlap)]
     cut_events = [{"type": "cut", **at(i), **({"frames": j - i + 1} if j > i else {}), "magnitude": cells_mean(i),
                    "before": i - 1, "after": j, "rect": None} for i, j in cuts]
-    still = _changes(numpy, whole if grid else grey, [0, 0, EVENT_W, whole_h if grid else height])
+    still = _changes(numpy, whole_delta if grid else delta, [0, 0, EVENT_W, whole_h if grid else height])
     held = holds(still, fps, first_frame)
 
     # The strip keeps the biggest: cuts and flashes, then steps by cells x magnitude, then changes by magnitude.
@@ -347,18 +358,25 @@ def _crop(roi: list[int] | None, width: int, height: int) -> tuple[list[str], in
 
 def detect_in_video(path: Path, *, fps: float, width: int, height: int, start: float, end: float,
                     grid: tuple[int, int] | None = (CUT_GRID, CUT_GRID), roi: list[int] | None = None,
-                    thr: float = 5.0, timeout: float = 600, known_cuts: set[int] | None = None) -> dict:
+                    thr: float = 5.0, timeout: float = 600, known_cuts: set[int] | None = None,
+                    even_out: bool = False) -> dict:
     """`detect` on the frames of one stretch of a video file. `known_cuts` are the frames of the whole film the
-    cut finder already called cuts; without them this stretch is read once more at 64 x 36 to find them."""
+    cut finder already called cuts; without them this stretch is read once more at 64 x 36 to find them.
+    `even_out` is for a film whose frames are unevenly spaced: it is read at a steady `fps` frames a second, so
+    that a frame's number gives its time."""
     numpy = _numpy()
     seconds = max(0.0, end - start)
     first = math.ceil(start * fps - 1e-6)
     filters, out_h, cropped = _crop(roi, width, height)
+    steady = [f"fps={fps}"] if even_out else []
+    filters = [*steady, *filters]
+    if even_out:
+        known_cuts = None  # they were numbered on the file's own frames, not on the evened-out ones
     grey = frame_reader.read(path, filters, EVENT_W, out_h, start=start, seconds=seconds, timeout=timeout)
     whole = None
     if cropped:
         whole_h = frame_reader.scaled_height(width, height, EVENT_W)
-        whole = frame_reader.read(path, [f"scale={EVENT_W}:{whole_h}"], EVENT_W, whole_h, start=start,
+        whole = frame_reader.read(path, [*steady, f"scale={EVENT_W}:{whole_h}"], EVENT_W, whole_h, start=start,
                                   seconds=seconds, timeout=timeout)
         if len(whole) != len(grey):
             whole = None
@@ -367,7 +385,7 @@ def detect_in_video(path: Path, *, fps: float, width: int, height: int, start: f
     else:
         real = None
         try:
-            signatures = frame_reader.read(path, [f"scale={cutfinder.SIG_W}:{cutfinder.SIG_H}:flags=area"],
+            signatures = frame_reader.read(path, [*steady, f"scale={cutfinder.SIG_W}:{cutfinder.SIG_H}:flags=area"],
                                            cutfinder.SIG_W, cutfinder.SIG_H, start=start, seconds=seconds,
                                            timeout=timeout)
             if len(signatures) == len(grey):
@@ -416,13 +434,16 @@ def draw_strip(path: Path, found: dict, target: Path, *, fps: float, width: int,
 
 def event_map(path: Path, *, duration: float, fps: float, width: int, height: int, has_audio: bool,
               start: float = 0.0, end: float | None = None, grid: tuple[int, int] = (CUT_GRID, CUT_GRID),
-              thr: float = 5.0, timeout: float = 900, known_cuts: set[int] | None = None) -> dict:
+              thr: float = 5.0, timeout: float = 900, known_cuts: set[int] | None = None,
+              even_out: bool | None = None) -> dict:
     """The whole map of a video, or of the part between `start` and `end`: the events on a grid, the shots between
     its cuts, the holds of half a second or more, the sound's onsets, beats and tempo, and the windows worth
     looking at frame by frame. A film longer than 40 s is read 40 s at a time."""
     from . import rhythm
 
     end = duration if end is None else min(end, duration)
+    if even_out is None:
+        even_out = cutfinder.uneven(cutfinder.frame_times(path))
     first = math.ceil(start * fps - 1e-6)
     events: list[dict] = []
     still: list[float] = []  # the whole picture's change on every frame, across all the stretches
@@ -431,7 +452,8 @@ def event_map(path: Path, *, duration: float, fps: float, width: int, height: in
         stop = min(end, at + STRETCH_S)
         opening, closing = at <= start, stop >= end - 1e-6
         found = detect_in_video(path, fps=fps, width=width, height=height, start=at if opening else at - LEAD_S,
-                                end=stop, grid=grid, thr=thr, timeout=timeout, known_cuts=known_cuts)
+                                end=stop, grid=grid, thr=thr, timeout=timeout, known_cuts=known_cuts,
+                                even_out=even_out)
         # Each stretch answers for the events that start in it, less its last half second, which the next one
         # reads with the frames that follow.
         keep_from = first if opening else math.ceil((at - TAIL_S) * fps - 1e-6)
@@ -460,6 +482,7 @@ def event_map(path: Path, *, duration: float, fps: float, width: int, height: in
         "end": round(end, 3),
         "fps": round(fps, 3),
         "frames": frames,
+        "evened_out": bool(even_out),
         "thr": thr,
         "counts": count_events(events),
         "shots": [{"start": round(edges[i], 3), "end": round(edges[i + 1], 3)} for i in range(len(edges) - 1)],

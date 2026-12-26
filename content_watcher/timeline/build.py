@@ -195,7 +195,7 @@ def timeline(path: Path, *, profile: str, duration: float, heard: audio.Heard, c
                         unmeasured.append("screen_text")
                     entry["layout_ocr"] = found_text
                     entry["screen_text"] = (found_text or {}).get("text", "")
-                    if keep_layout and found_text:
+                    if keep_layout and found_text and found_text.get("text"):
                         entry["text_boxes"] = _text_boxes(found_text, moment.t)
             last_image = (grey, entry)
         if profile == "social" and samples:
@@ -203,7 +203,7 @@ def timeline(path: Path, *, profile: str, duration: float, heard: audio.Heard, c
             if shown:
                 entry["screen_text"] = shown[-1]["text"]
                 entry["layout_ocr"] = shown[-1]["ocr"]
-                if keep_layout and shown[-1]["ocr"]:
+                if keep_layout and shown[-1]["ocr"] and shown[-1]["ocr"].get("text"):
                     entry["text_boxes"] = _text_boxes(shown[-1]["ocr"], shown[-1]["t"])
         said, near, sentence = _said(words, moment.t)
         entry["said"] = said
@@ -323,7 +323,8 @@ def _measures(path: Path, built: Built, *, info, duration: float, spans: list[tu
         unmeasured.add("faces")
     data["screen_text_track"] = _text_track(built.caption_samples)
     if cut_detail:
-        data["cuts"] = {"finder": "frame_difference", **{k: cut_detail[k] for k in ("fps", "frames", "every_frame")},
+        data["cuts"] = {"finder": "frame_difference",
+                        **{k: cut_detail[k] for k in ("fps", "frames", "every_frame", "timed_by", "uneven_frames")},
                         "cuts": cut_detail["cuts"], "not_cuts": cut_detail["not_cuts"]}
     else:
         data["cuts"] = {"finder": "scene_score", "cuts": [{"t": t} for t in cut_times], "not_cuts": None}
@@ -360,11 +361,13 @@ def _measures(path: Path, built: Built, *, info, duration: float, spans: list[tu
     else:
         try:
             known = None
-            if cut_detail and cut_detail["every_frame"]:
+            if cut_detail and cut_detail["every_frame"] and not cut_detail["uneven_frames"]:
                 # The cut finder has read every frame already: its cuts confirm the map's, with no second pass.
                 known = {cut["frame"] + k for cut in cut_detail["cuts"] for k in range(cut.get("frames", 1))}
-            data["event_map"] = events.event_map(path, duration=duration, fps=info.fps, width=info.width,
-                                                 height=info.height, has_audio=info.has_audio, known_cuts=known)
+            data["event_map"] = events.event_map(
+                path, duration=duration, fps=info.fps, width=info.width, height=info.height,
+                has_audio=info.has_audio, known_cuts=known,
+                even_out=cut_detail["uneven_frames"] if cut_detail else None)
             if info.has_audio and data["event_map"]["sound"] is None:
                 unmeasured.add("sound_events")
         except Exception:  # noqa: BLE001
@@ -405,11 +408,11 @@ def build_standalone(path: Path, out: Path, *, profile: str = "auto", whisper_mo
         cuts_per_min=len(cut_times) / minutes if minutes else 0.0,
     )
     work = folder / "stills"
-    moves = visual.camera_moves(frames, spans) if chosen == "social" or measures else None
+    moves = visual.camera_moves(frames, spans) if chosen == "social" else None
     built = timeline(
         path, profile=chosen, duration=duration, heard=heard, cuts=cut_times, spans=spans, frames=frames,
         workdir=work, face_samples=face_samples,
-        camera_moves=moves if chosen == "social" else None,
+        camera_moves=moves,
         captions=captions, has_audio=info.has_audio, whisper_model=whisper_model, profile_reason=reason,
         budget_s=budget_s, max_stills=max_stills, keep_layout=measures,
     )

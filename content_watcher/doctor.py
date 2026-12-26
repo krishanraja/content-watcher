@@ -56,6 +56,15 @@ def checks(config: Config) -> list[dict]:
         "the words in a video")
     numpy = _module_version("numpy")
     add("numpy", bool(numpy), numpy or "missing: pip install numpy", "camera moves, faces, colours")
+    from .read import visual
+
+    finder = visual.cut_finder()
+    usable = bool(numpy) or finder == "scene_score"
+    add("cut finder", usable,
+        {"frame_difference": "frame by frame (the default)", "scene_score": "ffmpeg's scene score, as asked for by "
+         "CONTENT_WATCH_CUT_FINDER"}[finder] + ("" if usable else ": numpy is missing, so readings fall back to "
+                                                 "ffmpeg's scene score"),
+        "cuts, flashes and fast moves told apart, and shots that return to an earlier camera setup")
     cv2 = _module_version("cv2")
     has_cascade = False
     if cv2 and cv2 != "broken":
