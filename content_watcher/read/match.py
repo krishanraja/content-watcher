@@ -13,7 +13,8 @@ file is listed in `THIRD_PARTY_NOTICES.md`.
 
 Changes from the original: rewritten in Python on numpy arrays. Only two video files are compared: the original's
 project folders, segment files, generated-clip ledger, re-shot people, drawn elements and hidden layers are not
-ported. Both sides are renumbered frame by frame before they are compared, the reference is read at a steady rate
+ported. Both sides are renumbered frame by frame with whole-number timestamps before they are compared (the
+original's `setpts=N/(fps)/TB` can pair two frames one apart), the reference is read at a steady rate
 when its own frames are unevenly spaced, the comparison can be made at a smaller width, the worst moments are
 written as PNG pictures with no contact sheet, and the whole film's grade and motion are reported beside the
 score. The thresholds, the 4x4 grid, the percentile, the worst-moment choice, the cut comparison, the missing
@@ -138,7 +139,10 @@ def side_filters(rate: str, *, k0: int | None = None, k1: int | None = None, res
         chain.append(f"fps={rate}:start_time={offset}" if offset else f"fps={rate}")
     if k0 is not None and k1 is not None:
         chain.append(f"select=between(n\\,{k0}\\,{k1 - 1})")
-    chain.append(f"setpts=N/({rate})/TB")
+    # Each frame's timestamp becomes its own number, a whole number on both sides. Seconds worked out from the
+    # number can round down by one tick on one side only, and the two sides would then be paired a frame apart.
+    numerator, _, denominator = rate.partition("/")
+    chain += [f"settb={denominator or 1}/{numerator}", "setpts=N"]
     return chain
 
 

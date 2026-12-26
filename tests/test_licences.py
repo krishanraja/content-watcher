@@ -26,9 +26,10 @@ class PortedCodeKeepsItsLicenceTests(unittest.TestCase):
             self.assertIn(section, text)
         self.assertGreater(len(text), 10_000)
 
-    def test_five_files_are_ported_and_each_carries_the_notice_and_points_at_the_text(self):
+    def test_six_files_are_ported_and_each_carries_the_notice_and_points_at_the_text(self):
         files = ported_files()
-        self.assertEqual([path.name for path in files], ["cutfinder.py", "events.py", "look.py", "rhythm.py", "setups.py"])
+        self.assertEqual([path.name for path in files],
+                         ["cutfinder.py", "events.py", "look.py", "match.py", "rhythm.py", "setups.py"])
         for path in files:
             head = " ".join(path.read_text(encoding="utf-8")[:2500].split())
             for needed in ("Copyright 2026 HeyGen, Inc.", "Licensed under the Apache License, Version 2.0",

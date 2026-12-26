@@ -3,8 +3,8 @@
 `content-watch clips <file>` reads a recording as `content-watch timeline` does and writes `clips.json` and
 `clips.md` beside the timeline. A clip is a run of whole spoken sentences, so it never starts or stops inside one.
 Its score is built only from what was measured in it, set against the same measure over the whole recording: how
-fast the words come, how much happens on screen, how many strong sound hits there are and how much the picture
-moves. No model reads the words or looks at a frame, nothing is uploaded, and nothing is made up: a recording with
+fast the words come while someone is speaking, how much happens on screen, how many strong sound hits there are
+and how much the picture moves. No model reads the words or looks at a frame, nothing is uploaded, and nothing is made up: a recording with
 no spoken sentences, no stretch of the asked length, or no stretch above its own average gets an empty list and a
 sentence saying why.
 
@@ -47,8 +47,8 @@ def _motion(shots: list[dict], start: float, end: float) -> float | None:
 
 
 def baselines(data: dict) -> tuple[dict, list[str]]:
-    """Each measure over the whole recording, and the names of the measures that cannot be used with the reason
-    left to the caller's `unmeasured` list. A measure whose whole-recording value is zero cannot rank anything."""
+    """Each measure over the whole recording, and the names of the measures that could not be taken. A measure
+    whose whole-recording value is zero cannot rank anything, so it is named as not taken too."""
     source = data.get("source") or {}
     duration = source.get("duration_s") or data.get("duration_s") or 0.0
     words = data.get("word_timings") or []
@@ -56,12 +56,15 @@ def baselines(data: dict) -> tuple[dict, list[str]]:
     event_map = data.get("event_map")
     sound = (event_map or {}).get("sound")
     spoken = len(words) if words else sum(len(sentence["text"].split()) for sentence in sentences)
+    speaking = sum(sentence["end"] - sentence["start"] for sentence in sentences if sentence["end"] > sentence["start"])
     whole: dict = {}
     unmeasured: list[str] = []
     if duration <= 0:
         return whole, list(MEASURES)
-    if spoken:
-        whole["speech"] = spoken / duration
+    if spoken and speaking > 0:
+        # Words for each second of speaking, pauses left out: a clip is cut to the edges of its sentences, so a
+        # rate over its whole length would beat the recording's just by leaving the pauses either side behind.
+        whole["speech"] = spoken / speaking
     else:
         unmeasured.append("speech")
     events = [event for event in (event_map or {}).get("events") or [] if event["type"] in SCREEN_EVENTS]
@@ -106,6 +109,7 @@ def propose(data: dict, *, min_s: float = MIN_S, max_s: float = MAX_S, count: in
         "source": {key: source.get(key) for key in ("file", "sha256", "width", "height", "has_audio", "fps")} | {"duration_s": duration},
         "settings": {"min_s": min_s, "max_s": max_s, "count": count},
         "method": ("Every run of whole spoken sentences between the shortest and the longest length is a candidate. "
+                   "Speech is words for each second of speaking, with the pauses between sentences left out. "
                    "Each measure is the candidate's rate divided by the whole recording's rate, capped at "
                    f"{RATIO_CAP:g} and halved, so {AVERAGE} is the recording's own average. The score is the mean "
                    "of the measures that could be taken. Only candidates above the average are kept, strongest "
@@ -130,10 +134,12 @@ def propose(data: dict, *, min_s: float = MIN_S, max_s: float = MAX_S, count: in
     candidates = []
     for i, first in enumerate(sentences):
         spoken = 0
+        speaking = 0.0
         for j in range(i, len(sentences)):
             last = sentences[j]
             length = last["end"] - first["start"]
             spoken += sentence_words[j]
+            speaking += last["end"] - last["start"]
             if length > max_s + 1e-9:
                 break
             if length < min_s - 1e-9:
@@ -141,7 +147,7 @@ def propose(data: dict, *, min_s: float = MIN_S, max_s: float = MAX_S, count: in
             start, end = first["start"], last["end"]
             raw = {}
             if "speech" in whole:
-                raw["speech"] = (_count(word_starts, start, end) if words else spoken) / length
+                raw["speech"] = (_count(word_starts, start, end) if words else spoken) / speaking
             if "screen_events" in whole:
                 raw["screen_events"] = _count(event_times, start, end) / length
             if "sound_hits" in whole:
@@ -152,13 +158,16 @@ def propose(data: dict, *, min_s: float = MIN_S, max_s: float = MAX_S, count: in
                     raw["motion"] = moved
             if not raw:
                 continue
-            parts = {name: min(RATIO_CAP, value / whole[name]) / RATIO_CAP for name, value in raw.items()}
+            ratios = [raw[name] / whole[name] for name in raw]
             candidates.append({"i": i, "j": j, "start": start, "end": end, "raw": raw,
-                               "score": sum(parts.values()) / len(parts)})
+                               "score": sum(min(RATIO_CAP, ratio) / RATIO_CAP for ratio in ratios) / len(ratios),
+                               "uncapped": sum(ratios) / len(ratios)})
     result["candidates"] = len(candidates)
     if not candidates:
         return empty(f"No run of whole sentences lasts between {min_s:g} and {max_s:g} seconds, so no clip is proposed.")
-    above = sorted((c for c in candidates if c["score"] > AVERAGE + 1e-9), key=lambda c: (-c["score"], c["start"]))
+    # Two stretches at the cap score the same: the one that is further over the recording's average goes first.
+    above = sorted((c for c in candidates if c["score"] > AVERAGE + 1e-9),
+                   key=lambda c: (-round(c["score"], 6), -c["uncapped"], c["start"]))
     if not above:
         return empty("No stretch measures above the recording's own average, so no clip is proposed.")
     chosen: list[dict] = []
@@ -189,7 +198,7 @@ def propose(data: dict, *, min_s: float = MIN_S, max_s: float = MAX_S, count: in
     return result
 
 
-WORDS = {"speech": "words a second", "screen_events": "screen events a second", "sound_hits": "strong sound hits a second",
+WORDS = {"speech": "words for each second of speaking", "screen_events": "screen events a second", "sound_hits": "strong sound hits a second",
          "motion": "grey levels of movement a frame"}
 
 

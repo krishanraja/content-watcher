@@ -8,7 +8,7 @@ version = "0.1.0"
 description = "Local-first reading of any video, carousel or post into text, plus video compression and clip cutting"
 readme = "README.md"
 requires-python = ">=3.10"
-# Content Watcher's own code is MIT. Five files under content_watcher/read are ported from HyperFrames and stay under
+# Content Watcher's own code is MIT. Six files under content_watcher/read are ported from HyperFrames and stay under
 # Apache-2.0: THIRD_PARTY_NOTICES.md names them, and the licence text ships in every built package.
 license = "MIT AND Apache-2.0"
 license-files = ["LICENSE", "LICENSES/Apache-2.0.txt", "THIRD_PARTY_NOTICES.md"]
