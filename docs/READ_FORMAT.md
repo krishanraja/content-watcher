@@ -207,7 +207,7 @@ taste-engine reads the folder by `drive_folder_id`; no permission was changed fo
 - A scroll is named only when it moves less than a quarter of the screen between samples; a long jump reads as a
   screen change.
 - A slow fade from one shot to another has no single frame that changes enough, so neither cut finder reports it: on
-  the bench clip with a one-second fade both found nothing.
+  the two bench clips with a one-second fade both found nothing.
 - A light flash of up to three frames is named a flash. One that lasts four frames has its return read as a cut,
   and a longer one reads as two cuts. A whip pan that moves more than about a tenth of the frame's width a frame
   reads as a cut. A four-frame flash and such a whip are both on the bench table.
@@ -219,7 +219,7 @@ taste-engine reads the folder by `drive_folder_id`; no permission was changed fo
   time only when the file's timestamps can be read (`timed_by` is `timestamps`). Read at a steady rate, the map
   counts frames from 0 s of the file and the cut finder counts the file's own frames, so their frame numbers
   differ and only their times agree.
-- The cut finders have been compared on drawn test patterns only. No real reel has been counted by hand against
+- The cut finders have been compared on drawn test patterns only, drawn by the session that ported the newer one. No real reel has been counted by hand against
   either, so which is better on real footage is not known.
 - A camera setup is matched by the edges of its background. A shot of a flat wall or a plain card has too few edges
   to match anything, and the same room framed tighter or wider is a different setup.

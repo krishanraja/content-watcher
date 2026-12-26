@@ -165,11 +165,20 @@ All four are local only: nothing is filed, reported or uploaded, and nothing alr
 
 ### Which cut finder readings use, and the table that decided it
 
-Readings used ffmpeg's scene score at 0.3 until 26 December 2026. The rule for changing was set before the table was
-made: the frame-difference finder becomes the default only if it finds more true cuts with no more false ones. On
-the drawn clips it found 13 of 14 true cuts with 2 false ones, against 8 of 14 with 3, so it is the default now.
-`CONTENT_WATCH_CUT_FINDER=scene_score` goes back on any machine, and every reading says which finder it used in
+Readings used ffmpeg's scene score at 0.3 until 26 December 2026. The rule for changing was written down before the
+table was made: the frame-difference finder becomes the default only if it finds more true cuts with no more false
+ones. On the drawn clips it found 13 of 15 true cuts with 2 false ones, against 8 of 15 with 3, so it is the default
+now. `CONTENT_WATCH_CUT_FINDER=scene_score` goes back on any machine, and every reading says which finder it used in
 `shots.cut_finder`.
+
+How much this table proves is less than an independent test would. The rule came first, but the twelve clips were
+drawn in the same working session, by the same hand that ported the finder, and a review of that session found that
+one clip's picture source was replaced after early runs. Four of the five extra true cuts come from the two punch-in
+clips, which are one drawn effect at two sizes and a case the ported finder's own tests already cover; the fifth is
+one dim hard cut. Without the two punch-in clips the frame-difference finder found 9 of 11 true cuts with 2 false
+ones, against 8 of 11 with 3: ahead by the rule, by one cut. No real footage has been measured. So the default
+changed on a check that the port behaves as designed, and whether it is better on real posts is not known until
+three real Shorts are counted by hand (`docs/QUALITY_MANUAL.md`, "Shots, movement, sound and pace").
 
 | Clip | What is in it | True cuts | Scene score found | Scene score false | Frame difference found | Frame difference false | Named as not a cut |
 |---|---|---|---|---|---|---|---|
@@ -181,16 +190,23 @@ the drawn clips it found 13 of 14 true cuts with 2 false ones, against 8 of 14 w
 | `flash` | One shot with a two-frame white flash at 2 s, then a hard cut at 4 s. | 1 | 1 | 1 | 1 | 0 | flash at 2.0 s, flash at 2.067 s |
 | `whip_pan` | A wide picture, held, whipped sideways over eight frames at 2 s, and held again. | 0 | 0 | 1 | 0 | 1 | none |
 | `fast_pan` | A wide picture, held, panned sideways by a full frame width over a second, and held again. | 0 | 0 | 0 | 0 | 0 | none |
-| `pan_and_flash` | A steady pan with a four-frame flash in it, then a hard cut to a one-second dissolve. | 1 | 1 | 1 | 1 | 1 | flash at 2.0 s |
+| `pan_and_flash` | A steady pan with a four-frame flash in it, then a hard cut to a one-second dissolve. | 2 | 1 | 1 | 1 | 1 | flash at 2.0 s |
 | `slow_fade` | One shot fading into another over one second: a new shot with no single cut frame. | 1 | 0 | 0 | 0 | 0 | none |
 | `no_cut_motion` | One shot of steady movement with no edit in it. | 0 | 0 | 0 | 0 | 0 | none |
 | `on_twos` | An animation that moves every other frame, with one hard cut at 2 s. | 1 | 1 | 0 | 1 | 0 | none |
-| **Total** | | **14** | **8** | **3** | **13** | **2** | |
+| **Total** | | **15** | **8** | **3** | **13** | **2** | |
+| **Total without the two punch-in clips** | | **11** | **8** | **3** | **9** | **2** | |
 
 Measured on 26 December 2026 in a cloud container, with the clips drawn by ffmpeg 6. Read it with three cautions.
 The clips are test patterns, not footage, so the table says how each finder behaves on clean edits and never how it
-does on a real reel. Both finders miss the slow fade. And the whip pan here moves too far a frame for the
-frame-difference finder to recognise as one move, so both call it a cut; the slower `fast_pan` is left alone by both.
+does on a real reel. Both finders miss both one-second dissolves, the one in `slow_fade` and the one that ends
+`pan_and_flash`. And the whip pan here moves too far a frame for the frame-difference finder to recognise as one
+move, so both call it a cut; the slower `fast_pan` is left alone by both.
+
+A dissolve is counted the same way in both clips that hold one: as one true cut at its middle, found by a cut
+anywhere inside it. The table first written on 26 December counted 14 true cuts, because it counted the dissolve in
+`slow_fade` as a true cut and the same dissolve in `pan_and_flash` as a change that is not a cut. Neither finder's
+found or false counts moved when that was put right.
 
 ## Role in the brain
 

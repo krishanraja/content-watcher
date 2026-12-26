@@ -65,8 +65,9 @@ CUT_FINDERS = ("frame_difference", "scene_score")
 
 def cut_finder() -> str:
     """The cut finder readings use: the frame-difference finder, the default since 26 December 2026, when it found
-    13 of 14 known cuts on the drawn bench clips against the scene score's 8, with 2 false cuts against 3
-    (`content-watch bench-cuts`). CONTENT_WATCH_CUT_FINDER=scene_score goes back to ffmpeg's scene score."""
+    13 of 15 known cuts on the drawn bench clips against the scene score's 8, with 2 false cuts against 3
+    (`content-watch bench-cuts`). Those clips were drawn by the session that ported the finder and no real footage
+    has been measured, so this default is provisional until real Shorts are counted by hand. CONTENT_WATCH_CUT_FINDER=scene_score goes back to ffmpeg's scene score."""
     import os
 
     asked = os.environ.get("CONTENT_WATCH_CUT_FINDER", "").strip().lower()

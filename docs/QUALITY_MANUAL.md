@@ -75,11 +75,11 @@ Every test below runs in the `tests` job of `.github/workflows/checks.yml` on ev
 ### Shots, movement, sound and pace
 
 - **Bar.** Cuts within 0.15 seconds of the real ones, a punch-in at the same angle found, a light flash or a fast move never called a cut, the right kind of camera move, and a missing measure named as missing. The 0.15 is the test's.
-- **Good.** 26 December, on twelve drawn clips with fourteen known cuts: the frame-difference finder found 13 with 2 false cuts, and named the two-frame flash a flash. The scene score found 8 with 3 false cuts, and neither punch-in. The README has the table.
-- **Bad.** The same table: both finders missed the one-second fade, both called the eight-frame whip pan a cut, and the frame-difference finder read the end of a four-frame flash as a cut. None is recorded on a real post. READ_FORMAT.md says music is not told apart from speech, and a chart is not recognised.
+- **Good.** 26 December, on twelve drawn clips with fifteen known cuts: the frame-difference finder found 13 with 2 false cuts, and named the two-frame flash a flash. The scene score found 8 with 3 false cuts, and neither punch-in. Four of those five extra cuts are one drawn punch-in at two sizes; without those two clips it is 9 of 11 against 8 of 11. The README has the table.
+- **Bad.** The same table: both finders missed both one-second dissolves, both called the eight-frame whip pan a cut, and the frame-difference finder read the end of a four-frame flash as a cut. None is recorded on a real post. READ_FORMAT.md says music is not told apart from speech, and a chart is not recognised.
 - **Check.** Blocks the merge: `python -m unittest tests/test_cw_read.py tests/test_cw_cuts.py`. The first covers cuts, one push-in, one pan, loudness and the first three seconds. The second runs the test cases of the finder this one was ported from, draws the twelve clips and fails if the frame-difference finder stops finding more true cuts than the scene score with no more false ones. Neither covers faces, tilts or handheld footage, and every clip is a test pattern.
 - **Judge.** A person counting cuts with the video open.
-- **Last result.** 26 December, drawn clips only: 13 of 14 against 8 of 14. That table made the frame-difference finder the default, by the rule set before it was run: more true cuts and no more false ones. Never measured on a real post.
+- **Last result.** 26 December, drawn clips only: 13 of 15 against 8 of 15. That table made the frame-difference finder the default, by the rule written before it was run: more true cuts and no more false ones. It is weaker evidence than that sounds: the clips were drawn in the same session by the hand that ported the finder, a review found that one was changed after early runs, and the lead without the two punch-in clips is one cut. Never measured on a real post, so the default is provisional.
 - **Raise it.** Count the cuts in three real Shorts by hand and score both finders on each with `content-watch bench-cuts --clip <file> --cuts <times>`, on the machine that holds them. If the scene score wins there, set `CONTENT_WATCH_CUT_FINDER=scene_score` and write the counts here. A slow fade needs its own test: neither finder sees one. Then add faces to the test.
 - **Stop when.** Cuts per minute is within one of the hand count on those three.
 
@@ -176,5 +176,5 @@ The steps are in [Turning feedback into learning](LEARNING.md#turning-feedback-i
 - The accuracy mark. Krish sets it, once ten posts have been measured and he can see what 10% and 30% look like.
 - Whether the path still works today. Krish pastes one link; Control Center reads the rest.
 - Whether the worker runs what is on main. Read live on the worker.
-- Which cut finder is better on real footage. The default changed on 26 December on drawn clips alone; three hand-counted Shorts settle it, with `content-watch bench-cuts --clip`.
+- Which cut finder is better on real footage. The default changed on 26 December on drawn clips alone, drawn by the session that ported the new finder; three hand-counted Shorts settle it, with `content-watch bench-cuts --clip`.
 - Which speech kernel is better at telling voices apart. Krish picks from the numbers of `content-watch bench-speech`; no real recording has been through it.

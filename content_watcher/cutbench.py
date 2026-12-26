@@ -8,7 +8,13 @@ not there. A hand-marked clip of your own can be scored the same way with --clip
 
 Local only: it prints a table and writes one JSON report into the folder it is given. Nothing is filed, reported
 or uploaded. The drawn clips are test patterns, not footage, so the table says how the finders behave on clean
-edits and never how they do on a real reel.
+edits and never how they do on a real reel. The clips were drawn by the same hand, in the same session, as the
+frame-difference finder was ported, so the table is a check that the port behaves as intended and not an
+independent test. The report also gives the totals without the two punch-in clips, which are one drawn effect
+at two sizes and account for four of the true cuts.
+
+A dissolve is labelled the same way wherever it is drawn: a new shot with no single cut frame, counted as one
+true cut at its middle and matched by a found cut anywhere inside it (`fades`).
 """
 
 from __future__ import annotations
@@ -28,6 +34,8 @@ from .read import visual
 SIZE = "320x180"
 RATE = 30
 TOLERANCE_S = 0.12  # a found cut this close to a true one is that cut: three and a half frames at 30 a second
+FADE_TOLERANCE_S = 0.55  # a one-second dissolve is found by a cut anywhere inside it, a frame and a half either side
+ONE_EFFECT_TWICE = ("punch_in", "punch_in_small")  # one drawn effect at two sizes: also totalled without them
 NOISE = "noise=alls=5:allf=t:all_seed=7"  # a little grain on every frame, as a camera sensor gives
 
 
@@ -36,14 +44,16 @@ def _source(kind: str, seconds: float, extra: str = "") -> list[str]:
 
 
 def _case(name: str, what: str, inputs: list[list[str]], graph: str, cuts: list[float], traps: list[dict] | None = None,
-          tolerance: float = TOLERANCE_S) -> dict:
+          fades: list[float] | None = None) -> dict:
+    """`cuts` are the times of the hard cuts; `fades` are the middles of the one-second dissolves, each a true
+    shot change too; `traps` are the changes that are not a new shot."""
     return {"name": name, "what": what, "inputs": inputs, "graph": graph, "cuts": cuts, "traps": traps or [],
-            "tolerance": tolerance}
+            "fades": fades or []}
 
 
 def cases() -> list[dict]:
-    """Every drawn clip: its ffmpeg inputs and filter graph, the times of its true cuts, and the changes in it that
-    are not cuts (`traps`)."""
+    """Every drawn clip: its ffmpeg inputs and filter graph, the times of its hard cuts, the middles of its
+    dissolves, and the changes in it that are not a new shot (`traps`)."""
     room = "mandelbrot"  # a slowly drifting textured picture: the stand-in for a locked-off shot
     return [
         _case("hard_cut", "Three different pictures joined by two hard cuts.",
@@ -81,11 +91,10 @@ def cases() -> list[dict]:
               [_source("testsrc2", 4), _source("smptebars", 2), _source("rgbtestsrc", 2)],
               "[0]scroll=horizontal=0.015,eq=brightness='if(between(t,2,2.1),1,0)':eval=frame,format=yuv420p[a];"
               "[1]format=yuv420p[b];[2]format=yuv420p[c];[b][c]xfade=transition=fade:duration=1:offset=1[bc];"
-              "[a][bc]concat=n=2:v=1[v]", [4.0],
-              [{"t": 2.0, "end": 2.1, "kind": "flash"}, {"t": 5.0, "end": 6.0, "kind": "dissolve"}]),
+              "[a][bc]concat=n=2:v=1[v]", [4.0], [{"t": 2.0, "end": 2.1, "kind": "flash"}], fades=[5.5]),
         _case("slow_fade", "One shot fading into another over one second: a new shot with no single cut frame.",
               [_source(room, 3), _source("testsrc2", 3)],
-              f"[0][1]xfade=transition=fade:duration=1:offset=2,{NOISE}[v]", [2.5], tolerance=0.55),
+              f"[0][1]xfade=transition=fade:duration=1:offset=2,{NOISE}[v]", [], fades=[2.5]),
         _case("no_cut_motion", "One shot of steady movement with no edit in it.",
               [_source("testsrc2", 5)], f"[0]scroll=horizontal=0.004,{NOISE}[v]", []),
         _case("on_twos", "An animation that moves every other frame, with one hard cut at 2 s.",
@@ -116,13 +125,16 @@ def draw(case: dict, target: Path, timeout: float = 120) -> Path:
     return target
 
 
-def score(found: list[float], truth: list[float], tolerance: float = TOLERANCE_S) -> dict:
+def score(found: list[float], truth: list[float], tolerance: float = TOLERANCE_S,
+          fades: list[float] | None = None) -> dict:
     """True cuts found, true cuts missed and found cuts that are not there, pairing each found cut with at most
-    one true cut within `tolerance` seconds."""
+    one true cut within `tolerance` seconds. The true cuts listed in `fades` are dissolves, matched within
+    `FADE_TOLERANCE_S` seconds instead."""
     left = sorted(found)
     hit, missed = [], []
     for true in sorted(truth):
-        near = [t for t in left if abs(t - true) <= tolerance]
+        within = FADE_TOLERANCE_S if true in (fades or []) else tolerance
+        near = [t for t in left if abs(t - true) <= within]
         if near:
             best = min(near, key=lambda t: abs(t - true))
             left.remove(best)
@@ -152,19 +164,19 @@ def _measure(path: Path) -> dict:
     }
 
 
-def _row(name: str, what: str, truth: list[float], traps: list[dict], tolerance: float, measured: dict) -> dict:
-    row = {"clip": name, "what": what, "true_cuts": truth, "traps": traps, "tolerance_s": tolerance, **measured}
+def _row(name: str, what: str, cuts: list[float], traps: list[dict], fades: list[float], measured: dict) -> dict:
+    truth = sorted([*cuts, *fades])
+    row = {"clip": name, "what": what, "true_cuts": truth, "fades": sorted(fades), "traps": traps,
+           "tolerance_s": TOLERANCE_S, "fade_tolerance_s": FADE_TOLERANCE_S, **measured}
     for key in ("scene_score", "frame_difference"):
-        row[key].update(score(row[key]["cuts"], truth, tolerance))
+        row[key].update(score(row[key]["cuts"], truth, TOLERANCE_S, fades))
     named = row["frame_difference"]["not_cuts"]
     row["frame_difference"]["traps_named"] = sum(
-        1 for trap in traps if any(trap["t"] - tolerance <= n["t"] <= trap["end"] + tolerance for n in named))
+        1 for trap in traps if any(trap["t"] - TOLERANCE_S <= n["t"] <= trap["end"] + TOLERANCE_S for n in named))
     return row
 
 
-def verdict(rows: list[dict]) -> dict:
-    """The totals, and whether the frame-difference finder wins by the rule this repository set: more true cuts
-    found and no more cuts reported that are not there."""
+def _totals(rows: list[dict]) -> dict:
     totals = {}
     for key in ("scene_score", "frame_difference"):
         totals[key] = {
@@ -175,9 +187,19 @@ def verdict(rows: list[dict]) -> dict:
         }
     old, new = totals["scene_score"], totals["frame_difference"]
     wins = new["true_found"] > old["true_found"] and new["false"] <= old["false"]
-    return {"true_cuts": sum(len(row["true_cuts"]) for row in rows), **totals,
-            "frame_difference_wins": wins,
-            "rule": "more true cuts found and no more false cuts than the scene score"}
+    return {"true_cuts": sum(len(row["true_cuts"]) for row in rows), **totals, "frame_difference_wins": wins}
+
+
+def verdict(rows: list[dict]) -> dict:
+    """The totals, and whether the frame-difference finder wins by the rule this repository set: more true cuts
+    found and no more cuts reported that are not there. `without_one_effect_twice` gives the same totals with the
+    two punch-in clips left out, when they are among the rows: they are one drawn effect at two sizes."""
+    out = {**_totals(rows), "rule": "more true cuts found and no more false cuts than the scene score"}
+    rest = [row for row in rows if row.get("clip") not in ONE_EFFECT_TWICE]
+    if len(rest) != len(rows):
+        out["without_one_effect_twice"] = {"left_out": [row["clip"] for row in rows if row.get("clip") in ONE_EFFECT_TWICE],
+                                           **_totals(rest)}
+    return out
 
 
 def bench(out: Path, *, clip: Path | None = None, clip_cuts: list[float] | None = None,
@@ -191,7 +213,7 @@ def bench(out: Path, *, clip: Path | None = None, clip_cuts: list[float] | None 
     rows = []
     if clip is not None:
         rows.append(_row(Path(clip).name, "A clip you gave, with the cuts you marked.", sorted(clip_cuts or []), [],
-                         TOLERANCE_S, _measure(Path(clip))))
+                         [], _measure(Path(clip))))
         drawn = False
     else:
         drawn = True
@@ -202,7 +224,7 @@ def bench(out: Path, *, clip: Path | None = None, clip_cuts: list[float] | None 
         try:
             for case in cases():
                 path = draw(case, work / f"{case['name']}.mp4")
-                rows.append(_row(case["name"], case["what"], case["cuts"], case["traps"], case["tolerance"],
+                rows.append(_row(case["name"], case["what"], case["cuts"], case["traps"], case["fades"],
                                  _measure(path)))
         finally:
             if not keep:
@@ -211,6 +233,9 @@ def bench(out: Path, *, clip: Path | None = None, clip_cuts: list[float] | None 
         "format": "content-watcher.cut-bench/1",
         "made": date.today().isoformat(),
         "clips": "drawn test patterns, not footage" if drawn else "one clip given by hand",
+        "independence": ("The clips were drawn in the same session as the frame-difference finder was ported, by the "
+                         "same hand, so this is a check of the port and not an independent test.") if drawn else
+                        "The cuts were marked by the person who gave the clip.",
         "finders": {"scene_score": f"ffmpeg scene score at {visual.SCENE_THRESHOLD}",
                     "frame_difference": "frame-to-frame difference, ported from HyperFrames cuts.ts at 199c12c"},
         "rows": rows,
@@ -236,7 +261,15 @@ def summary(report: dict) -> list[str]:
     lines.append(f"{'total':<16} {totals['true_cuts']:>4}  "
                  f"{old['true_found']:>5}  {old['false']:>5}  {old['seconds']:>4}   "
                  f"{new['true_found']:>5}  {new['false']:>5}  {new['seconds']:>4}")
+    rest = totals.get("without_one_effect_twice")
+    if rest:
+        lines.append(f"{'no punch-ins':<16} {rest['true_cuts']:>4}  "
+                     f"{rest['scene_score']['true_found']:>5}  {rest['scene_score']['false']:>5}  "
+                     f"{rest['scene_score']['seconds']:>4}   {rest['frame_difference']['true_found']:>5}  "
+                     f"{rest['frame_difference']['false']:>5}  {rest['frame_difference']['seconds']:>4}")
     lines.append("The frame-difference finder wins by the rule (more true cuts, no more false ones)."
                  if totals["frame_difference_wins"]
                  else "The frame-difference finder does not win by the rule (more true cuts, no more false ones).")
+    if report.get("independence"):
+        lines.append(report["independence"])
     return lines

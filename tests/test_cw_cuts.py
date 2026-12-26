@@ -524,6 +524,36 @@ class ScoreTests(unittest.TestCase):
         self.assertEqual(cutbench.score([2.01, 2.05, 7.0], [2.0, 4.0]), {"found": 1, "missed": [4.0], "false": [2.05, 7.0]})
         self.assertEqual(cutbench.score([], []), {"found": 0, "missed": [], "false": []})
 
+    def test_a_dissolve_is_found_by_a_cut_anywhere_inside_it_and_a_hard_cut_is_not(self):
+        self.assertEqual(cutbench.score([5.9], [4.0, 5.5], fades=[5.5]), {"found": 1, "missed": [4.0], "false": []})
+        self.assertEqual(cutbench.score([4.4], [4.0, 5.5], fades=[5.5]), {"found": 0, "missed": [4.0, 5.5], "false": [4.4]})
+        self.assertEqual(cutbench.score([4.4], [4.0], fades=[]), {"found": 0, "missed": [4.0], "false": [4.4]})
+
+    def test_every_dissolve_drawn_is_a_true_cut_and_none_is_a_trap(self):
+        # One clip used to count its one-second dissolve as a true cut and another counted the same thing as a
+        # change that is not a cut.
+        drawn = cutbench.cases()
+        with_dissolve = [case["name"] for case in drawn if "xfade" in case["graph"]]
+        self.assertEqual(with_dissolve, ["pan_and_flash", "slow_fade"])
+        for case in drawn:
+            self.assertEqual(len(case["fades"]), case["graph"].count("xfade"), case["name"])
+            self.assertNotIn("dissolve", [trap["kind"] for trap in case["traps"]], case["name"])
+        self.assertEqual(sum(len(case["cuts"]) + len(case["fades"]) for case in drawn), 15)
+
+    def test_the_totals_are_also_given_without_the_one_effect_drawn_twice(self):
+        def row(clip, old_found, new_found):
+            return {"clip": clip, "true_cuts": [1.0, 2.0],
+                    "scene_score": {"found": old_found, "missed": [], "false": [], "seconds": 0.1},
+                    "frame_difference": {"found": new_found, "missed": [], "false": [], "seconds": 0.1}}
+
+        totals = cutbench.verdict([row("hard_cut", 2, 2), row("punch_in", 0, 2), row("punch_in_small", 0, 2)])
+        self.assertTrue(totals["frame_difference_wins"])
+        rest = totals["without_one_effect_twice"]
+        self.assertEqual((rest["left_out"], rest["true_cuts"]), (["punch_in", "punch_in_small"], 2))
+        self.assertEqual((rest["scene_score"]["true_found"], rest["frame_difference"]["true_found"]), (2, 2))
+        self.assertFalse(rest["frame_difference_wins"])
+        self.assertNotIn("without_one_effect_twice", cutbench.verdict([row("mine.mp4", 1, 2)]))
+
     def test_the_rule_needs_more_true_cuts_and_no_more_false_ones(self):
         def row(old_found, old_false, new_found, new_false):
             return {"true_cuts": [1.0, 2.0],
@@ -575,6 +605,11 @@ class CutBenchTests(unittest.TestCase):
         # A one-second fade has no single frame that changes enough, and this whip moves too far a frame to match.
         self.assertEqual(self.rows["slow_fade"]["frame_difference"]["found"], 0)
         self.assertEqual(self.rows["slow_fade"]["scene_score"]["found"], 0)
+        # The same fade ends another clip, and is counted the same way there: a true cut both finders miss.
+        row = self.rows["pan_and_flash"]
+        self.assertEqual((row["true_cuts"], row["fades"]), ([4.0, 5.5], [5.5]))
+        for finder in ("scene_score", "frame_difference"):
+            self.assertEqual((row[finder]["found"], row[finder]["missed"]), (1, [5.5]), finder)
         self.assertEqual(len(self.rows["whip_pan"]["frame_difference"]["false"]), 1)
         self.assertEqual(len(self.rows["whip_pan"]["scene_score"]["false"]), 1)
 
@@ -589,6 +624,22 @@ class CutBenchTests(unittest.TestCase):
         self.assertLessEqual(new["false"], old["false"])
         self.assertTrue(totals["frame_difference_wins"])
         self.assertEqual(visual.cut_finder(), "frame_difference")
+        # The numbers the README's table and the quality manual quote.
+        self.assertEqual((totals["true_cuts"], old["true_found"], old["false"], new["true_found"], new["false"]),
+                         (15, 8, 3, 13, 2))
+        rest = totals["without_one_effect_twice"]
+        self.assertEqual((rest["true_cuts"], rest["scene_score"]["true_found"], rest["scene_score"]["false"],
+                          rest["frame_difference"]["true_found"], rest["frame_difference"]["false"]), (11, 8, 3, 9, 2))
+        self.assertTrue(rest["frame_difference_wins"])
+
+    def test_the_report_and_the_readme_say_the_clips_are_not_an_independent_test(self):
+        self.assertIn("not an independent test", self.report["independence"])
+        readme = (Path(__file__).resolve().parents[1] / "README.md").read_text(encoding="utf-8")
+        said = " ".join(readme.split())
+        self.assertIn("13 of 15 true cuts with 2 false ones, against 8 of 15 with 3", said)
+        self.assertIn("9 of 11 true cuts with 2 false ones, against 8 of 11 with 3", said)
+        self.assertIn("No real footage has been measured", said)
+        self.assertIn("| **Total** | | **15** | **8** | **3** | **13** | **2** | |", readme)
 
     def test_the_report_is_written_once_and_the_clips_are_not_kept(self):
         self.assertEqual(json.loads(self.target.read_text(encoding="utf-8"))["format"], "content-watcher.cut-bench/1")
@@ -598,8 +649,10 @@ class CutBenchTests(unittest.TestCase):
 
     def test_the_table_prints_a_line_a_clip_and_the_verdict(self):
         lines = cutbench.summary(self.report)
-        self.assertEqual(len(lines), 3 + len(self.rows) + 2)
-        self.assertIn("wins by the rule", lines[-1])
+        self.assertEqual(len(lines), 3 + len(self.rows) + 4)
+        self.assertTrue(lines[-3].startswith("no punch-ins"))
+        self.assertIn("wins by the rule", lines[-2])
+        self.assertIn("not an independent test", lines[-1])
 
     def test_a_clip_of_your_own_is_scored_against_the_cuts_you_marked(self):
         clip = _three_shots(self.root / "mine.mp4")
