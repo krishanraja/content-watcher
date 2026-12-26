@@ -270,6 +270,39 @@ def recording(busy: tuple[float, float] | None = (120.0, 150.0), *, minutes: flo
     return data
 
 
+def even_recording(*, lead: float = 0.0, event_at: float = 0.0, event_every: float | None = None,
+                   motion: bool = True) -> dict:
+    """A drawn five-minute recording that is the same all the way through: one two-second, six-word sentence every
+    three seconds starting at `lead`, and one screen event and one strong sound hit `event_at` seconds into each
+    sentence, or every `event_every` seconds whatever is being said."""
+    duration = 300.0
+    sentences, words = [], []
+    t = lead
+    while t + 2.0 <= duration:
+        text = " ".join(f"w{round(t * 10)}n{k}" for k in range(5)) + " end."
+        sentences.append({"start": t, "end": t + 2.0, "text": text})
+        words += [{"start": round(t + k / 3, 3), "end": round(t + (k + 1) / 3, 3), "word": word}
+                  for k, word in enumerate(text.split())]
+        t += 3.0
+    if event_every:
+        times = [round(0.7 + k * event_every, 3) for k in range(int((duration - 0.7) / event_every))]
+    else:
+        times = [round(s["start"] + event_at, 3) for s in sentences]
+    return {
+        "format": "timeline-1",
+        "source": {"file": "even.mp4", "sha256": "ef" * 32, "width": 1920, "height": 1080, "has_audio": True,
+                   "fps": 30.0, "duration_s": duration},
+        "sentences": sentences,
+        "word_timings": words,
+        "shots": [{"index": 0, "start": 0.0, "end": duration, "seconds": duration,
+                   "motion_energy": {"mean": 4.0} if motion else None}],
+        "entries": [],
+        "unmeasured": [],
+        "event_map": {"events": [{"type": "appear", "t": t, "frame": int(t * 30)} for t in times],
+                      "sound": {"strong_onsets": [round(t + 0.05, 3) for t in times], "onsets": [], "beats": []}},
+    }
+
+
 class ProposedClipsTests(unittest.TestCase):
     def test_the_busy_stretch_is_proposed_first_and_runs_on_whole_sentences(self):
         found = clips.propose(recording())
@@ -315,9 +348,13 @@ class ProposedClipsTests(unittest.TestCase):
         said = sum(1 for word in data["word_timings"] if best["start"] <= word["start"] < best["end"])
         speaking = 4.0 * best["sentences"]  # every drawn sentence lasts four seconds
         self.assertAlmostEqual(best["measures"]["speech"]["clip"], said / speaking, places=3)
+        # Screen events are counted over the clip and half of the pause on either side of it (one second each way
+        # in this drawing, where sentences sit two seconds apart), which is what the recording's own rate covers.
         shown = sum(1 for event in data["event_map"]["events"]
-                    if event["type"] != "hold" and best["start"] <= event["t"] < best["end"])
-        self.assertAlmostEqual(best["measures"]["screen_events"]["clip"], shown / best["seconds"], places=3)
+                    if event["type"] != "hold" and best["start"] - 1.0 <= event["t"] < best["end"] + 1.0)
+        self.assertAlmostEqual(best["measures"]["screen_events"]["clip"], shown / (best["seconds"] + 2.0), places=3)
+        heard = sum(1 for t in data["event_map"]["sound"]["strong_onsets"] if best["start"] - 1.0 <= t < best["end"] + 1.0)
+        self.assertAlmostEqual(best["measures"]["sound_hits"]["clip"], heard / (best["seconds"] + 2.0), places=3)
 
     def test_clips_do_not_overlap_and_stop_at_the_count_asked_for(self):
         found = clips.propose(recording(), count=3)
@@ -342,6 +379,57 @@ class ProposedClipsTests(unittest.TestCase):
         self.assertGreater(found["candidates"], 0)
         self.assertEqual(found["clips"], [])
         self.assertIn("above the recording's own average", found["reason"])
+
+    def test_an_even_recording_with_screen_events_and_sound_hits_proposes_nothing(self):
+        # A clip is cut to the edges of its sentences. Counting events over the clip's own length made every clip
+        # beat the recording's rate, which includes the pauses, wherever the events sat near the speech.
+        cases = {
+            "an event as each sentence starts": even_recording(),
+            "an event as each sentence ends": even_recording(event_at=1.9),
+            "an event in the middle of each sentence": even_recording(event_at=1.0),
+            "speech that starts late": even_recording(lead=1.3),
+            "events on their own clock": even_recording(event_every=2.3),
+            "sparse events on their own clock": even_recording(event_every=11.0),
+            "no motion measured": even_recording(motion=False),
+        }
+        for name, data in cases.items():
+            with self.subTest(name):
+                found = clips.propose(data)
+                self.assertGreater(found["candidates"], 0)
+                self.assertIn("screen_events", found["measured"])
+                self.assertIn("sound_hits", found["measured"])
+                self.assertEqual(found["clips"], [])
+                self.assertIn("above the recording's own average", found["reason"])
+
+    def test_events_are_counted_over_the_clip_and_half_of_each_pause_beside_it(self):
+        data = even_recording()
+        self.assertEqual(clips._reaches(data["sentences"][:3], 9.0), [0.0, 2.5, 5.5, 9.0])
+        self.assertEqual(clips._reaches([], 9.0), [])
+        # The shares cover the recording once, so every event belongs to exactly one sentence.
+        reaches = clips._reaches(data["sentences"], 300.0)
+        self.assertEqual((reaches[0], reaches[-1], len(reaches)), (0.0, 300.0, len(data["sentences"]) + 1))
+        self.assertEqual(reaches, sorted(reaches))
+
+    def test_one_event_more_or_fewer_is_the_recordings_own_rate(self):
+        self.assertEqual(clips._event_rate(6, 15.0, 1 / 3), 1 / 3)
+        self.assertEqual(clips._event_rate(4, 15.0, 1 / 3), 1 / 3)
+        self.assertEqual(clips._event_rate(7, 15.0, 1 / 3), 7 / 15)
+        self.assertEqual(clips._event_rate(3, 15.0, 1 / 3), 3 / 15)
+        self.assertEqual(clips._event_rate(0, 15.0, 1 / 3), 0.0)
+
+    def test_a_burst_of_events_in_an_even_recording_is_still_proposed(self):
+        data = even_recording()
+        burst = [round(150.0 + k * 0.5, 3) for k in range(40)]
+        data["event_map"]["events"] = sorted(
+            data["event_map"]["events"] + [{"type": "flash", "t": t, "frame": int(t * 30)} for t in burst],
+            key=lambda event: event["t"])
+        data["event_map"]["sound"]["strong_onsets"] = sorted(data["event_map"]["sound"]["strong_onsets"] + burst)
+        found = clips.propose(data)
+        self.assertTrue(found["clips"])
+        best = found["clips"][0]
+        self.assertLess(best["start"], 170.0)
+        self.assertGreater(best["end"], 150.0)
+        self.assertGreater(best["measures"]["screen_events"]["ratio"], 1.0)
 
     def test_a_recording_too_short_for_one_clip_proposes_nothing(self):
         found = clips.propose(recording(busy=None, minutes=0.2))

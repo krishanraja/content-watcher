@@ -4,7 +4,10 @@
 `clips.md` beside the timeline. A clip is a run of whole spoken sentences, so it never starts or stops inside one.
 Its score is built only from what was measured in it, set against the same measure over the whole recording: how
 fast the words come while someone is speaking, how much happens on screen, how many strong sound hits there are
-and how much the picture moves. No model reads the words or looks at a frame, nothing is uploaded, and nothing is made up: a recording with
+and how much the picture moves. What happens on screen and the sound hits are counted over the clip together with
+half of the pause on either side of it, so a clip never looks busier than the recording only because it was cut to
+the edges of its sentences. A count within one event of the recording's own rate is taken as that rate, because
+where a clip is cut can by itself move the count by one. No model reads the words or looks at a frame, nothing is uploaded, and nothing is made up: a recording with
 no spoken sentences, no stretch of the asked length, or no stretch above its own average gets an empty list and a
 sentence saying why.
 
@@ -25,6 +28,7 @@ COUNT = 5
 RATIO_CAP = 2.0  # a clip twice as busy as the whole recording scores the most a measure can give
 AVERAGE = 0.5  # the score of a stretch that measures exactly as the whole recording does
 CUT_NEAR_S = 0.3
+EVENT_SLACK = 1  # events: how far a count may sit from the recording's rate and still be the average
 LABEL_CHARS = 80
 SCREEN_EVENTS = ("cut", "flash", "appear", "disappear", "change")
 MEASURES = ("speech", "screen_events", "sound_hits", "motion")
@@ -49,6 +53,29 @@ def _motion(shots: list[dict], start: float, end: float, ends: list[float] | Non
             total += energy["mean"] * overlap
             weight += overlap
     return total / weight if weight else None
+
+
+def _reaches(sentences: list[dict], duration: float) -> list[float]:
+    """Where each sentence's share of the recording starts, with the recording's end as the last entry: every pause
+    is split down the middle between the sentences either side of it, and the first and last sentences take the
+    silence before and after them. The shares cover the whole recording once, so events counted over a run of
+    shares compare fairly with events counted over the whole recording."""
+    if not sentences:
+        return []
+    edges = [0.0]
+    for before, after in zip(sentences, sentences[1:]):
+        edges.append(max(edges[-1], (before["end"] + after["start"]) / 2))
+    edges.append(max(edges[-1], duration, sentences[-1]["end"]))
+    return edges
+
+
+def _event_rate(count: int, seconds: float, whole_rate: float) -> float:
+    """Events for each second of a stretch. Where the stretch begins and ends can by itself move the count by one
+    event either way, so a count within one event of what the recording's own rate gives for that many seconds is
+    the recording's rate exactly: one event more or fewer is where the clip was cut, not something that happened."""
+    if abs(count - whole_rate * seconds) <= EVENT_SLACK + 1e-9:
+        return whole_rate
+    return count / seconds
 
 
 def baselines(data: dict) -> tuple[dict, list[str]]:
@@ -116,6 +143,10 @@ def propose(data: dict, *, min_s: float = MIN_S, max_s: float = MAX_S, count: in
         "settings": {"min_s": min_s, "max_s": max_s, "count": count},
         "method": ("Every run of whole spoken sentences between the shortest and the longest length is a candidate. "
                    "Speech is words for each second of speaking, with the pauses between sentences left out. "
+                   "Screen events and sound hits are counted for each second of the clip and half of the pause on "
+                   "either side of it, because the recording's own rate includes its pauses. "
+                   "A count within one event of what the recording's rate gives for that long is taken as the "
+                   "recording's rate, because where a clip is cut can move the count by one. "
                    "Each measure is the candidate's rate divided by the whole recording's rate, capped at "
                    f"{RATIO_CAP:g} and halved, so {AVERAGE} is the recording's own average. The score is the mean "
                    "of the measures that could be taken. Only candidates above the average are kept, strongest "
@@ -137,6 +168,7 @@ def propose(data: dict, *, min_s: float = MIN_S, max_s: float = MAX_S, count: in
         return empty("None of the four measures could be taken over the whole recording, so no stretch can be scored.")
 
     sentence_words = [len(sentence["text"].split()) for sentence in sentences]
+    reaches = _reaches(sentences, duration)
     candidates = []
     for i, first in enumerate(sentences):
         spoken = 0
@@ -154,10 +186,16 @@ def propose(data: dict, *, min_s: float = MIN_S, max_s: float = MAX_S, count: in
             raw = {}
             if "speech" in whole:
                 raw["speech"] = (_count(word_starts, start, end) if words else spoken) / speaking
-            if "screen_events" in whole:
-                raw["screen_events"] = _count(event_times, start, end) / length
-            if "sound_hits" in whole:
-                raw["sound_hits"] = _count(strong, start, end) / length
+            # A clip is cut to the edges of its sentences and so leaves the pauses either side behind. Counting
+            # events over its own length would beat the recording's rate, which includes every pause, wherever
+            # events sit near speech. They are counted over the clip's share of the recording instead.
+            share_start, share_end = reaches[i], reaches[j + 1]
+            share = share_end - share_start
+            until = float("inf") if j == len(sentences) - 1 else share_end
+            if "screen_events" in whole and share > 0:
+                raw["screen_events"] = _event_rate(_count(event_times, share_start, until), share, whole["screen_events"])
+            if "sound_hits" in whole and share > 0:
+                raw["sound_hits"] = _event_rate(_count(strong, share_start, until), share, whole["sound_hits"])
             if "motion" in whole:
                 moved = _motion(shots, start, end, shot_ends)
                 if moved is not None:
