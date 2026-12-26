@@ -1,0 +1,245 @@
+"""Proposed clips: the stretches of a long recording that measure strongest, with where each starts and ends.
+
+`content-watch clips <file>` reads a recording as `content-watch timeline` does and writes `clips.json` and
+`clips.md` beside the timeline. A clip is a run of whole spoken sentences, so it never starts or stops inside one.
+Its score is built only from what was measured in it, set against the same measure over the whole recording: how
+fast the words come, how much happens on screen, how many strong sound hits there are and how much the picture
+moves. No model reads the words or looks at a frame, nothing is uploaded, and nothing is made up: a recording with
+no spoken sentences, no stretch of the asked length, or no stretch above its own average gets an empty list and a
+sentence saying why.
+
+`docs/READ_FORMAT.md`, "Proposed clips", is the contract for every field.
+"""
+
+from __future__ import annotations
+
+from bisect import bisect_left
+from pathlib import Path
+
+from .read.render import _clock, _quote
+
+CLIPS_FORMAT = "clips-1"
+MIN_S = 15.0
+MAX_S = 60.0
+COUNT = 5
+RATIO_CAP = 2.0  # a clip twice as busy as the whole recording scores the most a measure can give
+AVERAGE = 0.5  # the score of a stretch that measures exactly as the whole recording does
+CUT_NEAR_S = 0.3
+LABEL_CHARS = 80
+SCREEN_EVENTS = ("cut", "flash", "appear", "disappear", "change")
+MEASURES = ("speech", "screen_events", "sound_hits", "motion")
+
+
+def _count(times: list[float], start: float, end: float) -> int:
+    return bisect_left(times, end + 1e-9) - bisect_left(times, start - 1e-9)
+
+
+def _motion(shots: list[dict], start: float, end: float) -> float | None:
+    """The mean motion energy between two times: each shot's mean, weighted by how long the stretch spends in it."""
+    total = weight = 0.0
+    for shot in shots:
+        energy = shot.get("motion_energy")
+        overlap = min(end, shot["end"]) - max(start, shot["start"])
+        if energy and overlap > 0:
+            total += energy["mean"] * overlap
+            weight += overlap
+    return total / weight if weight else None
+
+
+def baselines(data: dict) -> tuple[dict, list[str]]:
+    """Each measure over the whole recording, and the names of the measures that cannot be used with the reason
+    left to the caller's `unmeasured` list. A measure whose whole-recording value is zero cannot rank anything."""
+    source = data.get("source") or {}
+    duration = source.get("duration_s") or data.get("duration_s") or 0.0
+    words = data.get("word_timings") or []
+    sentences = data.get("sentences") or []
+    event_map = data.get("event_map")
+    sound = (event_map or {}).get("sound")
+    spoken = len(words) if words else sum(len(sentence["text"].split()) for sentence in sentences)
+    whole: dict = {}
+    unmeasured: list[str] = []
+    if duration <= 0:
+        return whole, list(MEASURES)
+    if spoken:
+        whole["speech"] = spoken / duration
+    else:
+        unmeasured.append("speech")
+    events = [event for event in (event_map or {}).get("events") or [] if event["type"] in SCREEN_EVENTS]
+    if event_map and events:
+        whole["screen_events"] = len(events) / duration
+    else:
+        unmeasured.append("screen_events")
+    strong = (sound or {}).get("strong_onsets") or []
+    if strong:
+        whole["sound_hits"] = len(strong) / duration
+    else:
+        unmeasured.append("sound_hits")
+    motion = _motion(data.get("shots") or [], 0.0, duration)
+    if motion:
+        whole["motion"] = motion
+    else:
+        unmeasured.append("motion")
+    return whole, unmeasured
+
+
+def propose(data: dict, *, min_s: float = MIN_S, max_s: float = MAX_S, count: int = COUNT) -> dict:
+    """The proposed clips of one standalone timeline (the dictionary in `timeline.json`): at most `count` runs of
+    whole sentences between `min_s` and `max_s` long that do not overlap, strongest first."""
+    if min_s <= 0 or max_s < min_s:
+        raise ValueError("the shortest clip must be longer than zero and no longer than the longest")
+    if count < 1:
+        raise ValueError("ask for at least one clip")
+    source = data.get("source") or {}
+    duration = source.get("duration_s") or data.get("duration_s") or 0.0
+    sentences = sorted((s for s in data.get("sentences") or [] if s.get("text") and s["end"] > s["start"]),
+                       key=lambda s: s["start"])
+    words = data.get("word_timings") or []
+    word_starts = [word["start"] for word in words]
+    event_map = data.get("event_map")
+    event_times = sorted(event["t"] for event in (event_map or {}).get("events") or [] if event["type"] in SCREEN_EVENTS)
+    strong = sorted(((event_map or {}).get("sound") or {}).get("strong_onsets") or [])
+    shots = data.get("shots") or []
+    cut_times = [shot["start"] for shot in shots[1:]]
+    whole, unmeasured = baselines(data)
+    result = {
+        "format": CLIPS_FORMAT,
+        "source": {key: source.get(key) for key in ("file", "sha256", "width", "height", "has_audio", "fps")} | {"duration_s": duration},
+        "settings": {"min_s": min_s, "max_s": max_s, "count": count},
+        "method": ("Every run of whole spoken sentences between the shortest and the longest length is a candidate. "
+                   "Each measure is the candidate's rate divided by the whole recording's rate, capped at "
+                   f"{RATIO_CAP:g} and halved, so {AVERAGE} is the recording's own average. The score is the mean "
+                   "of the measures that could be taken. Only candidates above the average are kept, strongest "
+                   "first, and no two overlap."),
+        "recording": {"sentences": len(sentences), **{name: round(value, 4) for name, value in whole.items()}},
+        "measured": [name for name in MEASURES if name in whole],
+        "unmeasured": unmeasured,
+        "candidates": 0,
+        "clips": [],
+    }
+
+    def empty(reason: str) -> dict:
+        result["reason"] = reason
+        return result
+
+    if not sentences:
+        return empty("No spoken sentences were heard in this recording, so there is nothing to build a clip from.")
+    if not whole:
+        return empty("None of the four measures could be taken over the whole recording, so no stretch can be scored.")
+
+    sentence_words = [len(sentence["text"].split()) for sentence in sentences]
+    candidates = []
+    for i, first in enumerate(sentences):
+        spoken = 0
+        for j in range(i, len(sentences)):
+            last = sentences[j]
+            length = last["end"] - first["start"]
+            spoken += sentence_words[j]
+            if length > max_s + 1e-9:
+                break
+            if length < min_s - 1e-9:
+                continue
+            start, end = first["start"], last["end"]
+            raw = {}
+            if "speech" in whole:
+                raw["speech"] = (_count(word_starts, start, end) if words else spoken) / length
+            if "screen_events" in whole:
+                raw["screen_events"] = _count(event_times, start, end) / length
+            if "sound_hits" in whole:
+                raw["sound_hits"] = _count(strong, start, end) / length
+            if "motion" in whole:
+                moved = _motion(shots, start, end)
+                if moved is not None:
+                    raw["motion"] = moved
+            if not raw:
+                continue
+            parts = {name: min(RATIO_CAP, value / whole[name]) / RATIO_CAP for name, value in raw.items()}
+            candidates.append({"i": i, "j": j, "start": start, "end": end, "raw": raw,
+                               "score": sum(parts.values()) / len(parts)})
+    result["candidates"] = len(candidates)
+    if not candidates:
+        return empty(f"No run of whole sentences lasts between {min_s:g} and {max_s:g} seconds, so no clip is proposed.")
+    above = sorted((c for c in candidates if c["score"] > AVERAGE + 1e-9), key=lambda c: (-c["score"], c["start"]))
+    if not above:
+        return empty("No stretch measures above the recording's own average, so no clip is proposed.")
+    chosen: list[dict] = []
+    for candidate in above:
+        if len(chosen) >= count:
+            break
+        if all(candidate["end"] <= other["start"] or candidate["start"] >= other["end"] for other in chosen):
+            chosen.append(candidate)
+    for rank, candidate in enumerate(chosen, start=1):
+        i, j, start, end = candidate["i"], candidate["j"], candidate["start"], candidate["end"]
+        text = " ".join(sentence["text"] for sentence in sentences[i:j + 1])
+        near = min(cut_times, key=lambda t: abs(t - start), default=None)
+        result["clips"].append({
+            "rank": rank,
+            "start": round(start, 2),
+            "end": round(end, 2),
+            "seconds": round(end - start, 2),
+            "label": _quote(sentences[i]["text"], LABEL_CHARS),
+            "score": round(candidate["score"], 3),
+            "measures": {name: {"clip": round(value, 4), "recording": round(whole[name], 4),
+                                "ratio": round(value / whole[name], 2)} for name, value in candidate["raw"].items()},
+            "sentences": j - i + 1,
+            "said": text,
+            "pause_before_s": round(start - sentences[i - 1]["end"], 2) if i else None,
+            "pause_after_s": round(sentences[j + 1]["start"] - end, 2) if j + 1 < len(sentences) else None,
+            "starts_on_cut": near is not None and abs(near - start) <= CUT_NEAR_S,
+        })
+    return result
+
+
+WORDS = {"speech": "words a second", "screen_events": "screen events a second", "sound_hits": "strong sound hits a second",
+         "motion": "grey levels of movement a frame"}
+
+
+def render_md(found: dict) -> str:
+    """The proposals in plain words."""
+    source, settings = found["source"], found["settings"]
+    lines = [
+        f"# Proposed clips: {source.get('file') or 'recording'}",
+        "",
+        "These are the stretches of the recording that measure strongest, each a run of whole spoken sentences "
+        f"between {settings['min_s']:g} and {settings['max_s']:g} seconds long. The score runs from 0 to 1 and "
+        f"{AVERAGE} is the recording's own average. It is built only from what was measured on this machine: no "
+        "model read the words or looked at a frame, and nothing was uploaded. A high score says a stretch is busier "
+        "than the rest of the recording. It does not say the stretch is good.",
+        "",
+        f"Recording: {_clock(source['duration_s'])} long, {found['recording']['sentences']} sentences. Measures used: "
+        + (", ".join(name.replace("_", " ") for name in found["measured"]) or "none") + "."
+        + (" Measures that could not be taken: " + ", ".join(name.replace("_", " ") for name in found["unmeasured"]) + "."
+           if found["unmeasured"] else ""),
+        "",
+    ]
+    if not found["clips"]:
+        lines += ["No clip is proposed. " + found.get("reason", ""), ""]
+        return "\n".join(lines)
+    for clip in found["clips"]:
+        lines += [f"## {clip['rank']}. {_clock(clip['start'])} to {_clock(clip['end'])} ({clip['seconds']} s), score {clip['score']}",
+                  f"Starts: \"{clip['label']}\""]
+        for name, measure in clip["measures"].items():
+            lines.append(f"- {measure['clip']} {WORDS[name]}, against {measure['recording']} over the whole recording "
+                         f"({measure['ratio']} times).")
+        edges = []
+        if clip["pause_before_s"] is not None:
+            edges.append(f"a pause of {clip['pause_before_s']} s before it")
+        if clip["pause_after_s"] is not None:
+            edges.append(f"a pause of {clip['pause_after_s']} s after it")
+        if clip["starts_on_cut"]:
+            edges.append("it starts on a cut")
+        if edges:
+            lines.append("- Edges: " + "; ".join(edges) + ".")
+        lines += [f"- Said: \"{_quote(clip['said'], 400)}\"", ""]
+    return "\n".join(lines)
+
+
+def build(path: Path, out: Path, *, min_s: float = MIN_S, max_s: float = MAX_S, count: int = COUNT,
+          **options) -> tuple[Path, dict]:
+    """`content-watch clips`: the proposals for a recording, or for a `timeline.json` already made, written beside
+    the timeline as clips.json and clips.md. Returns the folder and the proposals."""
+    from . import rebuild
+
+    folder, data = rebuild.timeline_for(path, out, **options)
+    found = propose(data, min_s=min_s, max_s=max_s, count=count)
+    rebuild.write(folder, "clips", found, render_md(found))
+    return folder, found

@@ -254,17 +254,22 @@ def _text_boxes(ocr: dict, t: float) -> dict:
 
 def _text_track(samples: list[dict]) -> list[dict]:
     """Every change of the words on screen with their layout, from the frames read about twice a second. A frame
-    whose words and line positions repeat the frame before it is left out."""
+    whose words and line positions repeat the frame before it is left out.
+
+    `until` (added 26 December 2026) is the time of the first later frame read whose words or positions differ, or
+    that has no words: the layout was on screen from `t` to then, since a frame is only read when the picture has
+    changed. It is null when the layout was still there on the last frame read."""
     track: list[dict] = []
     previous = None
     for sample in samples:
         ocr = sample.get("ocr")
-        if not ocr or not ocr.get("text"):
-            previous = None
-            continue
-        key = (ocr["text"], tuple((line["x"], line["y"]) for line in ocr.get("line_boxes") or []))
-        if key != previous:
-            track.append({"text": ocr["text"], **_text_boxes(ocr, sample["t"])})
+        key = None
+        if ocr and ocr.get("text"):
+            key = (ocr["text"], tuple((line["x"], line["y"]) for line in ocr.get("line_boxes") or []))
+        if key != previous and previous is not None:
+            track[-1]["until"] = round(sample["t"], 2)
+        if key is not None and key != previous:
+            track.append({"text": ocr["text"], **_text_boxes(ocr, sample["t"]), "until": None})
         previous = key
     return track
 
@@ -308,7 +313,7 @@ def _free_folder(base: Path) -> Path:
 
 def _measures(path: Path, built: Built, *, info, duration: float, spans: list[tuple[float, float]],
               cut_detail: dict | None, cut_times: list[float], face_samples: list[dict] | None,
-              camera_moves: list[dict] | None) -> None:
+              camera_moves: list[dict] | None, map_whole: bool = False) -> None:
     """What the standalone timeline keeps beyond its stills (added 26 December 2026): every word's timing, every
     face sample, the words on screen as a layout track, the cuts by frame, each shot with its camera setup, grade
     and motion energy, and the event map with the sound's onsets and beats. A measure that fails is named in
@@ -356,7 +361,7 @@ def _measures(path: Path, built: Built, *, info, duration: float, spans: list[tu
         shot["motion_energy"] = energy[index] if energy is not None else None
         shots.append(shot)
     data["shots"] = shots
-    if duration > events.MAP_MAX_S:
+    if duration > events.MAP_MAX_S and not map_whole:
         unmeasured.add("event_map")  # too long to map whole: `content-watch events` maps a part of it
     else:
         try:
@@ -379,14 +384,18 @@ def _measures(path: Path, built: Built, *, info, duration: float, spans: list[tu
 
 def build_standalone(path: Path, out: Path, *, profile: str = "auto", whisper_model: str | None = None,
                      captions: Path | None = None, max_stills: int | None = None,
-                     budget_s: float | None = None, measures: bool = True) -> tuple[Path, Built]:
+                     budget_s: float | None = None, measures: bool = True,
+                     map_whole: bool = False) -> tuple[Path, Built]:
     """A timeline of one file into its own new folder under `out`: timeline.json, timeline.md and stills/.
     It writes nowhere else: no engine, no filing, no watch state, and never over an earlier folder.
 
     With `measures` (the default) the JSON also keeps what a rebuild of the video needs: see `_measures`. The
     feedback lane and `--lean` pass False. Their cuts then come from ffmpeg's scene score, as they did before 26
     December 2026, so a feedback recording gets the cuts, the stills and the cost it always had: the
-    frame-difference finder is never run on it and its frames are never held in memory."""
+    frame-difference finder is never run on it and its frames are never held in memory.
+
+    `map_whole` maps the screen events and the sound of a film longer than twenty minutes too, which the timeline
+    otherwise leaves out for the time it takes; `content-watch clips --map-all` asks for it."""
     from .render import render_timeline_md
 
     path = Path(path)
@@ -433,7 +442,7 @@ def build_standalone(path: Path, out: Path, *, profile: str = "auto", whisper_mo
     if measures:
         built.data["source"].update({"duration_s": round(duration, 3), "fps": round(info.fps, 3)})
         _measures(path, built, info=info, duration=duration, spans=spans, cut_detail=cut_detail, cut_times=cut_times,
-                  face_samples=face_samples, camera_moves=moves)
+                  face_samples=face_samples, camera_moves=moves, map_whole=map_whole)
     (folder / "timeline.json").write_text(json.dumps(built.data, indent=2, ensure_ascii=False), encoding="utf-8")
     (folder / "timeline.md").write_text(render_timeline_md(built.data), encoding="utf-8")
     return folder, built
