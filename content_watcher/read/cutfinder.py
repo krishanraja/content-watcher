@@ -8,7 +8,8 @@ you may not use this file except in compliance with the License. You may obtain 
 http://www.apache.org/licenses/LICENSE-2.0. Unless required by applicable law or agreed to in writing, software
 distributed under the License is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND,
 either express or implied. See the License for the specific language governing permissions and limitations under
-the License.
+the License. A copy of the License is in this repository at `LICENSES/Apache-2.0.txt`, and this
+file is listed in `THIRD_PARTY_NOTICES.md`.
 
 Changes from the original: rewritten in Python on numpy arrays, the frame reader caps how many frames it keeps, and
 `frame_cuts` returns one dictionary in this repository's style. The thresholds and the order of the tests are the

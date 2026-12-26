@@ -143,7 +143,10 @@ content-watch transcribe recording.m4a --speakers 3 --vad sherpa          # Sile
 
 From 26 December 2026 the watcher measures what rebuilding a video in the same shape needs, all on the machine and
 with no model looking at a frame. The methods are HyperFrames' (HeyGen's open tool, Apache-2.0), ported to Python
-from commit `199c12c`; each ported file names its source and keeps the licence notice. Nothing is sent to HeyGen or
+from commit `199c12c`; each ported file names its source and keeps the licence notice. Those five files stay
+under Apache-2.0 while the rest of this repository is MIT: [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) lists
+them, and the licence's full text is at [`LICENSES/Apache-2.0.txt`](LICENSES/Apache-2.0.txt) and inside every built
+package. Nothing is sent to HeyGen or
 anywhere else, and no HyperFrames program is installed or run.
 
 - `content-watch timeline <file>` writes the stills as before, and now also keeps every word's timing, every face
