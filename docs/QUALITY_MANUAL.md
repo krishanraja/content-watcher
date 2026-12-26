@@ -74,14 +74,36 @@ Every test below runs in the `tests` job of `.github/workflows/checks.yml` on ev
 
 ### Shots, movement, sound and pace
 
-- **Bar.** Cuts within 0.15 seconds of the real ones, the right kind of camera move, and a missing measure named as missing. The 0.15 is the test's.
-- **Good.** The six-second video built in `tests/test_cw_read.py`: two cuts, one push-in and one pan, all found.
-- **Bad.** None recorded. READ_FORMAT.md says music is not told apart from speech, and a chart is not recognised.
-- **Check.** Blocks the merge: `python -m unittest tests/test_cw_read.py`. It covers cuts, one push-in, one pan, loudness and the first three seconds. It does not cover faces, tilts, fades or handheld footage.
+- **Bar.** Cuts within 0.15 seconds of the real ones, a punch-in at the same angle found, a light flash or a fast move never called a cut, the right kind of camera move, and a missing measure named as missing. The 0.15 is the test's.
+- **Good.** 26 December, on twelve drawn clips with fifteen known cuts: the frame-difference finder found 13 with 2 false cuts, and named the two-frame flash a flash. The scene score found 8 with 3 false cuts, and neither punch-in. Four of those five extra cuts are one drawn punch-in at two sizes; without those two clips it is 9 of 11 against 8 of 11. The README has the table.
+- **Bad.** The same table: both finders missed both one-second dissolves, both called the eight-frame whip pan a cut, and the frame-difference finder read the end of a four-frame flash as a cut. None is recorded on a real post. READ_FORMAT.md says music is not told apart from speech, and a chart is not recognised.
+- **Check.** Blocks the merge: `python -m unittest tests/test_cw_read.py tests/test_cw_cuts.py`. The first covers cuts, one push-in, one pan, loudness and the first three seconds. The second runs the test cases of the finder this one was ported from, draws the twelve clips and fails if the frame-difference finder stops finding more true cuts than the scene score with no more false ones. Neither covers faces, tilts or handheld footage, and every clip is a test pattern.
 - **Judge.** A person counting cuts with the video open.
-- **Last result.** Never measured on a real post.
-- **Raise it.** Count the cuts in three real Shorts by hand and compare them with `shots.cuts`. A slow fade is a likely miss, because a cut is one sudden change over a fixed threshold of 0.3 in `content_watcher/read/visual.py`. Then add faces to the test.
+- **Last result.** 26 December, drawn clips only: 13 of 15 against 8 of 15. That table made the frame-difference finder the default, by the rule written before it was run: more true cuts and no more false ones. It is weaker evidence than that sounds: the clips were drawn in the same session by the hand that ported the finder, a review found that one was changed after early runs, and the lead without the two punch-in clips is one cut. Never measured on a real post, so the default is provisional.
+- **Raise it.** Count the cuts in three real Shorts by hand and score both finders on each with `content-watch bench-cuts --clip <file> --cuts <times>`, on the machine that holds them. If the scene score wins there, set `CONTENT_WATCH_CUT_FINDER=scene_score` and write the counts here. A slow fade needs its own test: neither finder sees one. Then add faces to the test.
 - **Stop when.** Cuts per minute is within one of the hand count on those three.
+
+### What a rebuild needs: word boxes, shot grades and the event map
+
+- **Bar.** The standalone timeline (`content-watch timeline`) keeps every word's timing, every face sample and where each on-screen word sits; gives each shot its camera setup, grade and motion; and maps what appears, flashes and holds, with the sound's hits and beat. A feedback recording costs what it did before, because its timeline still finds its cuts with the scene score and runs none of the added measures. A reading costs more than before: its cuts now come from the frame-difference finder, which decodes every frame once and holds each as 2,304 grey levels (about 2.3 KB a frame). No mark has been set for how close any of these is to what a person sees.
+- **Good.** 26 December: on a drawn clip a box appearing on frame 13, a one-frame flash on frame 30 and a cut on frame 50 each came back on its own frame, in the right cells of the grid. On five synthesised click tracks the onsets, beats and tempo were the same, number for number, as the code they were ported from, run beside it.
+- **Bad.** None recorded on a real video. On a 100-second drawn clip at 1080 by 1920 the measures added about 42 seconds to the command. READ_FORMAT.md names what is known to be weak: a low-confidence beat list from irregular hits, loose boxes around stylised captions, and a setup that a flat wall cannot match.
+- **Check.** Blocks the merge: `python -m unittest tests/test_cw_measures.py tests/test_cw_cuts.py tests/test_cw_feedback.py`. They prove each measure on drawn pictures and synthesised sound, that a failed measure is named and the timeline still comes out, that a reading's timeline and a feedback timeline carry none of the added fields, and that the frame-difference finder and the added measures never run on a feedback recording. They do not say whether a grade, a box or a beat is right on real footage.
+- **Judge.** Whoever rebuilds a cut from the sheet: a person with the video open beside `timeline.md`, and content-engine's video engine once it reads these fields.
+- **Last result.** 26 December, on drawn clips and synthesised sound only. Never measured on a real video.
+- **Raise it.** Run `content-watch timeline` on one of Krish's own published cuts, on the machine that holds it. Mark by hand its cuts, the shots that return to an earlier angle and three captions' positions, and count what the timeline got wrong. Fix the largest group, and add that kind of picture to the test.
+- **Stop when.** Somebody can lay out the same cut, shot for shot and caption for caption, from `timeline.md` alone.
+
+### Rebuild sheets, proposed clips and match scores
+
+- **Bar.** `content-watch rebuild` gives each shot its timing, camera setup, text boxes, pace, grade and sound hits, and says nothing the timeline did not measure. `content-watch clips` proposes only stretches that measure above the recording's own average, and proposes nothing when none does: a recording that is the same all the way through, screen events and sound hits included, gets an empty list. `content-watch match` scores a video against itself at exactly 1, and fails a video with one wrong element even when its mean is high. No mark has been set on a real video for any of the three.
+- **Good.** 26 December, on drawn clips: a white box drawn into one corner of a copy left the mean at 0.986 and dropped the worst cell's 5th percentile to 0.33, so the match failed on the cell and named `r3c3`. A cut moved by a second came back as one missing cut and one extra. On a drawn five-minute recording the one stretch with three times the words and all the screen events was proposed first, starting on its first sentence.
+- **Bad.** 26 December, found while testing: the ported comparison scored a clip against itself at 0.907 on two frames, because a frame time worked out in seconds rounded down on one side and the frames were paired one apart. Frames are now paired by whole numbers and a test holds a clip against itself at 1. A first version of the clip score counted words for each second of the clip, which made every clip beat the average just by being cut to its sentences' edges; speech is now counted for each second of speaking. A review the same day found the same fault left in two measures: screen events and sound hits were still counted for each second of the clip, so a drawn recording with one event at every sentence and nothing else going on was given five clips at a ratio of 1.06. They are now counted over the clip and half of the pause on either side of it, and a count within one event of the recording's rate is the average. The review also found that `match --offset` lined up the picture and then compared the two sounds from zero, so a rebuild correctly lined up 0.4 s late failed on its sound; the offset is now taken off the sound as well.
+- **Check.** Blocks the merge: `python -m unittest tests/test_cw_rebuild.py tests/test_cw_match.py`. They prove the arranging on timelines written by hand, the empty results, the pairing of frames, the cut comparison and the exit codes. They do not say whether a sheet is enough to rebuild a real cut, whether a proposed clip is worth posting, or whether the marks suit real footage.
+- **Judge.** For the sheet, whoever rebuilds a cut from it: content-engine's video engine and the person checking its result. For clips, the person who would post one. For the match, a person looking at the worst-moment pictures beside the score.
+- **Last result.** 26 December, on drawn clips and hand-written timelines only. Never run on a real video.
+- **Raise it.** Rebuild one of Krish's own published cuts from its `rebuild.md`, run `content-watch match` on the two, and write down the three numbers and whether the worst-moment pictures show what a person would call the difference. Then set the marks from that.
+- **Stop when.** A rebuild that a person calls the same cut passes the match, one they call different fails it, and both verdicts are written here with their numbers.
 
 ### Transcripts that say who spoke
 
@@ -155,6 +177,10 @@ The steps are in [Turning feedback into learning](LEARNING.md#turning-feedback-i
 | 24 December | Losing a third of the speech still passed the spoken-words test, which looked for one word | `tests/test_cw_read.py`: at most a quarter of 58 words wrong |
 | 24 December | Two tests were skipped on every pull request | `tests/test_nothing_skipped.py` |
 | 24 December | A picture the text reader had no time for was filed as having no words | `tests/test_cw_read.py`, `UnreadTextTests` |
+| 26 December | A punch-in at the same angle and a dim hard cut were never found, and a light flash was counted as a cut | `tests/test_cw_cuts.py`: the bench table, on drawn clips |
+| 26 December | A video compared with itself scored 0.907 on two frames, paired one frame apart | `tests/test_cw_match.py`: every frame is paired with its own number |
+| 26 December | Every proposed clip beat the recording's average just by being cut to its sentences | `tests/test_cw_rebuild.py`: an even recording proposes nothing, with and without screen events and sound hits |
+| 26 December | `match --offset` judged the sound as if no offset had been given, and failed a rebuild that was lined up | `tests/test_cw_match.py`: a copy with picture and sound both late passes with the offset and fails without it |
 | open | A reading of a real post with wrong words, missed captions or missed cuts | no check yet |
 | open | A platform changes its page and a chain stops working | no check yet; the weekly number shows it once a link is pasted |
 
@@ -164,4 +190,6 @@ The steps are in [Turning feedback into learning](LEARNING.md#turning-feedback-i
 - The accuracy mark. Krish sets it, once ten posts have been measured and he can see what 10% and 30% look like.
 - Whether the path still works today. Krish pastes one link; Control Center reads the rest.
 - Whether the worker runs what is on main. Read live on the worker.
+- Which cut finder is better on real footage. The default changed on 26 December on drawn clips alone, drawn by the session that ported the new finder; three hand-counted Shorts settle it, with `content-watch bench-cuts --clip`.
+- Whether the match marks suit real footage, and whether a proposed clip is one a person would post. Both wait for a real cut and a real long recording on a machine that holds them.
 - Which speech kernel is better at telling voices apart. Krish picks from the numbers of `content-watch bench-speech`; no real recording has been through it.

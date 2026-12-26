@@ -86,7 +86,7 @@ def handle_feedback(job: dict, config: Config, engine: Engine, counts: Counter, 
     source = synced_copy(config, str(job["drive_path"]), int(job["bytes"]), job.get("md5"))
     try:
         folder, built = build_standalone(source, state_dir() / "feedback" / recording_id, profile="ux",
-                                         whisper_model=config.whisper_model)
+                                         whisper_model=config.whisper_model, measures=False)
     except Exception:  # noqa: BLE001 - by class, never the message
         raise FeedbackError("timeline_failed") from None
     links: dict[str, str] = {}

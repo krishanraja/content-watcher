@@ -22,6 +22,8 @@ content-watch doctor                # what this machine can and cannot do, namin
 content-watch read path/to/video.mp4 --out readings      # read.json + read.md, measured locally
 content-watch fetch "https://www.tiktok.com/@a/video/1" --out fetched
 content-watch timeline path/to/recording.mp4 --profile ux   # stills with what was said and shown at each; local only
+content-watch cuts path/to/video.mp4                         # every cut by frame, flashes and fast moves apart, returning camera setups
+content-watch events path/to/video.mp4                       # what appears, flashes and holds where, with the sound's hits and beat
 content-watch audio path/to/video.mp4                        # the audio track as its own file, ffmpeg only, no AI (--format wav --speech for Whisper)
 content-watch transcribe path/to/recording.m4a --speakers 3   # a conversation with who said what; local only
 content-watch voice add Krish path/to/recording.m4a --part 22:44-22:47   # enrol a voice once; transcripts name it after
@@ -137,6 +139,121 @@ content-watch transcribe recording.m4a --speakers 3 --vad sherpa          # Sile
   hand-checked transcript. It has run end to end in a cloud container on synthetic voices only; no real recording
   has been benched yet, so nothing here says which kernel is better.
 
+## Taking a video apart
+
+From 26 December 2026 the watcher measures what rebuilding a video in the same shape needs, all on the machine and
+with no model looking at a frame. The methods are HyperFrames' (HeyGen's open tool, Apache-2.0), ported to Python
+from commit `199c12c`; each ported file names its source and keeps the licence notice. Those six files stay
+under Apache-2.0 while the rest of this repository is MIT: [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) lists
+them, and the licence's full text is at [`LICENSES/Apache-2.0.txt`](LICENSES/Apache-2.0.txt) and inside every built
+package. Nothing is sent to HeyGen or
+anywhere else, and no HyperFrames program is installed or run.
+
+- `content-watch timeline <file>` writes the stills as before, and now also keeps every word's timing, every face
+  sample, where each on-screen word sits and how big it is, the cuts by frame, each shot's camera setup, colour grade
+  and motion energy, and an event map with the sound's onsets and beats. `--lean` leaves these out and finds its cuts with the scene
+  score, as the command did before. The fields are in
+  [`docs/READ_FORMAT.md`](docs/READ_FORMAT.md), "The standalone timeline's extra measures".
+- `content-watch cuts <file>` prints the cuts, the sudden changes that are not cuts, and the shots, each naming the
+  earlier shot whose camera setup it returns to. `--compare` adds the cuts ffmpeg's scene score finds.
+- `content-watch events <file>` prints the event map of a video, or of the part between `--start` and `--end`.
+  `--out <folder>` writes it with a picture of each event's frame before and frame after.
+- `content-watch bench-cuts` draws twelve test clips with known cuts and runs both cut finders on them.
+  `--clip <file> --cuts 1.2,3.45` scores a clip of your own against the cuts you marked.
+
+- `content-watch rebuild <file>` writes a shot-by-shot rebuild sheet: see "Rebuilding, clipping and matching" below.
+- `content-watch clips <file>` proposes the strongest stretches of a long recording as clips.
+- `content-watch match <reference> <yours>` scores one video against another, frame by frame.
+
+All seven are local only: nothing is filed, reported or uploaded, and nothing already written is overwritten.
+
+### Rebuilding, clipping and matching
+
+These three commands turn the measures above into things another engine can use. None of them adds a model: the
+rebuild sheet and the clips arrange what `content-watch timeline` measured, and the match is ffmpeg's SSIM measure.
+Every field is in [`docs/READ_FORMAT.md`](docs/READ_FORMAT.md), under "The rebuild sheet", "Proposed clips" and "The
+match report".
+
+**A rebuild sheet.** `content-watch rebuild reel.mp4` reads the video as `timeline` does and writes `rebuild.json` and
+`rebuild.md` beside `timeline.json`, in a new folder under `rebuilds/`. The sheet is the skeleton of the video, one
+entry a shot: when it runs, which camera setup it is and which earlier shot it returns to, where each line of
+on-screen text sits and for how long, what was said, how fast it moves and talks, its colour grade, and the sound
+hits in it, with whether the cut lands on one. content-engine's video engine is the reader it is written for.
+
+```
+content-watch rebuild reel.mp4                      # reads the video, then writes the sheet
+content-watch rebuild timelines/reel_ab12/timeline.json   # a timeline already made: nothing is read again
+```
+
+**Proposed clips.** `content-watch clips talk.mp4` writes `clips.json` and `clips.md`: up to five stretches of a long
+recording, each a run of whole sentences between 15 and 60 seconds, with its start, its end, its first sentence as a
+label and a score. The score is built only from counts made in the stretch (words while speaking, screen events,
+strong sound hits, movement), each set against the same count over the whole recording, so 0.5 is the recording's own
+average. Screen events and sound hits are counted over the stretch and half of the pause on either side of it, and one
+event more or fewer than the average counts as the average, so a stretch is not called busy only because of where it
+was cut. The score says a stretch is busier than the rest. It does not say the stretch is good. When nothing was heard, or
+nothing stands above the average, the list is empty and a sentence says why: nothing is ever made up to fill it.
+`--min-seconds`, `--max-seconds` and `--count` change the limits. A recording over 20 minutes is scored on speech and
+movement alone unless `--map-all` is given, and reading one can need `--budget 3600` for the time it takes.
+
+**A match score.** `content-watch match original.mp4 rebuild.mp4` compares the second video with the first, frame by
+frame, and writes `match.json`, `match.md`, every frame's score and pictures of the worst moments into a new folder
+under `matches/`. It reports the mean SSIM, the 5th percentile, and the 5th percentile of each frame's worst cell on a
+4x4 grid, because a missing caption drags one cell down while the whole picture still scores high. It also lists the
+cuts one video has and the other lacks, both lengths, parts of the picture left empty, and how far apart the two
+sounds sit. It exits 0 for a match, 1 for no match and 2 when it could not run. `--offset 0.5` lines up a second
+video that starts half a second late, picture and sound together, so the sound is then judged against where the
+offset puts it; `--start` and `--end` compare a part, and `--width 480` makes a long
+comparison quicker. The marks are HyperFrames' own and are provisional: they have been tried on drawn clips only.
+
+None of the three has been run on a real video yet. Each was proved on clips ffmpeg drew and on timelines written by
+hand, in `tests/test_cw_rebuild.py` and `tests/test_cw_match.py`.
+
+### Which cut finder readings use, and the table that decided it
+
+Readings used ffmpeg's scene score at 0.3 until 26 December 2026. The rule for changing was written down before the
+table was made: the frame-difference finder becomes the default only if it finds more true cuts with no more false
+ones. On the drawn clips it found 13 of 15 true cuts with 2 false ones, against 8 of 15 with 3, so it is the default
+now. `CONTENT_WATCH_CUT_FINDER=scene_score` goes back on any machine, and every reading says which finder it used in
+`shots.cut_finder`.
+
+How much this table proves is less than an independent test would. The rule came first, but the twelve clips were
+drawn in the same working session, by the same hand that ported the finder, and a review of that session found that
+one clip's picture source was replaced after early runs. Four of the five extra true cuts come from the two punch-in
+clips, which are one drawn effect at two sizes and a case the ported finder's own tests already cover; the fifth is
+one dim hard cut. Without the two punch-in clips the frame-difference finder found 9 of 11 true cuts with 2 false
+ones, against 8 of 11 with 3: ahead by the rule, by one cut. No real footage has been measured. So the default
+changed on a check that the port behaves as designed, and whether it is better on real posts is not known until
+three real Shorts are counted by hand (`docs/QUALITY_MANUAL.md`, "Shots, movement, sound and pace").
+
+| Clip | What is in it | True cuts | Scene score found | Scene score false | Frame difference found | Frame difference false | Named as not a cut |
+|---|---|---|---|---|---|---|---|
+| `hard_cut` | Three different pictures joined by two hard cuts. | 2 | 2 | 0 | 2 | 0 | none |
+| `hard_cut_dim` | Two hard cuts between dim, low-contrast pictures. | 2 | 1 | 0 | 2 | 0 | none |
+| `punch_in` | One locked-off shot punched in by a quarter at 2 s and back out at 4 s: the same angle. | 2 | 0 | 0 | 2 | 0 | none |
+| `punch_in_small` | The same shot punched in by an eighth at 2 s and back out at 4 s. | 2 | 0 | 0 | 2 | 0 | none |
+| `quick_insert` | A shot, eight frames of another shot, and the first shot again. | 2 | 2 | 0 | 2 | 0 | none |
+| `flash` | One shot with a two-frame white flash at 2 s, then a hard cut at 4 s. | 1 | 1 | 1 | 1 | 0 | flash at 2.0 s, flash at 2.067 s |
+| `whip_pan` | A wide picture, held, whipped sideways over eight frames at 2 s, and held again. | 0 | 0 | 1 | 0 | 1 | none |
+| `fast_pan` | A wide picture, held, panned sideways by a full frame width over a second, and held again. | 0 | 0 | 0 | 0 | 0 | none |
+| `pan_and_flash` | A steady pan with a four-frame flash in it, then a hard cut to a one-second dissolve. | 2 | 1 | 1 | 1 | 1 | flash at 2.0 s |
+| `slow_fade` | One shot fading into another over one second: a new shot with no single cut frame. | 1 | 0 | 0 | 0 | 0 | none |
+| `no_cut_motion` | One shot of steady movement with no edit in it. | 0 | 0 | 0 | 0 | 0 | none |
+| `on_twos` | An animation that moves every other frame, with one hard cut at 2 s. | 1 | 1 | 0 | 1 | 0 | none |
+| **Total** | | **15** | **8** | **3** | **13** | **2** | |
+| **Total without the two punch-in clips** | | **11** | **8** | **3** | **9** | **2** | |
+
+Measured on 26 December 2026 in a cloud container, with the clips drawn by ffmpeg 6. Read it with three cautions.
+The clips are test patterns, not footage, so the table says how each finder behaves on clean edits and never how it
+does on a real reel. Both finders miss both one-second dissolves, the one in `slow_fade` and the one that ends
+`pan_and_flash`. And the whip pan here moves too far a frame for the frame-difference finder to recognise as one
+move, so both call it a cut; the slower `fast_pan` is left alone by both.
+
+A dissolve is counted the same way in both clips that hold one: as one true cut at its middle, found by a cut
+anywhere inside it. The table first written on 26 December counted 14 true cuts, because it counted the dissolve in
+`slow_fade` as a true cut and the same dissolve in `pan_and_flash` as a change that is not a cut. Neither finder's
+found or false counts moved when that was put right.
+
 ## Role in the brain
 
 Content Watcher is the fleet's senses: the perception layer that turns what Krish sees into measured text, with no model
@@ -164,6 +281,20 @@ Each consumer below depends on exact fields or commands. A change to any of them
 | content-engine: week options for plan-week and the Inspiration candidates | `content_reads` | `id`, `sha256`, `source_url`, `platform`, `shape`, `read_md` |
 | content-engine's UX-feedback lane (`apps/control-plane/api/ux-feedback/`) | what `content_watcher/feedback.py` uploads to Ventures > Bugs & Issues > venture | the stills and `feedback.md` written by `timeline --profile ux` |
 | music-watcher (trackcard) | the command line, run on the worker or a home computer | `content-watch fetch <url>` for the media and `content-watch audio <file> --format wav` for a 16-bit PCM WAV at the source's own sample rate (pinned by `tests/test_cw_audio.py`) |
+
+### Fields added on 26 December 2026, and who is told
+
+Nothing any consumer relies on was changed, renamed or removed. These are the additions, and the consumers they are
+announced to before they ship, in the pull request that carries them:
+
+| Consumer | What changes for it | What it is told |
+|---|---|---|
+| taste-engine | `read.shots` gains `cut_finder`, `cut_details`, `not_cuts`, `frames_read` and, on a shot, `continues`. `read_md` can gain a "Sudden changes that are not cuts" line and "back to the camera setup of shot N" on a shot. `post`, `heard`, `words_text` and `machine_stills` are untouched. | The new fields and lines, and that cut counts on a video read again can differ from an earlier reading, because the cut finder changed. |
+| content-engine: week options for plan-week and the Inspiration candidates | The same new lines in `read_md`. `id`, `sha256`, `source_url`, `platform` and `shape` are untouched. | The same. |
+| content-engine's video engine (a new reader, not one that relies on anything yet) | `content-watch timeline` keeps `word_timings`, `face_samples`, `text_boxes`, `screen_text_track` (each layout with `until`), `cuts`, `shots` (with `look` and `motion_energy`) and `event_map`; `content-watch cuts` and `content-watch events` print one measure each. Three new commands write new files and change none: `content-watch rebuild` (`rebuild.json`, format `rebuild-1`, the shot-by-shot skeleton written for this engine), `content-watch clips` (`clips.json`, format `clips-1`) and `content-watch match` (`match.json`, format `match-1`). | That these exist, where they are documented, and that they have been measured on drawn clips only. That `rebuild.json` is the file to read for a rebuild, and that the match marks are provisional. |
+| content-engine's UX-feedback lane | Nothing. The lane asks for none of the added measures, and it still finds its cuts with ffmpeg's scene score, so a feedback recording gets the cuts, the stills, the `feedback.md` and the cost it had before. A test refuses the lane if the frame-difference finder or any added measure runs on it. | That nothing changes for it. |
+| Control Center's North Star reader | Nothing it reads. A video reading still decodes the frames once for its cuts, but it now also reads the file's frame timestamps and holds every frame as 2,304 grey levels while it works: about 83 MB for twenty minutes at 30 frames a second and at most 498 MB, or less when the machine has less memory free. | That the cut finder changed, in case a reading's time or memory moves. |
+| music-watcher | Nothing: `fetch` and `audio` are untouched. | Nothing to tell. |
 
 ---
 
