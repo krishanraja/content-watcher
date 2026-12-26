@@ -148,7 +148,8 @@ anywhere else, and no HyperFrames program is installed or run.
 
 - `content-watch timeline <file>` writes the stills as before, and now also keeps every word's timing, every face
   sample, where each on-screen word sits and how big it is, the cuts by frame, each shot's camera setup, colour grade
-  and motion energy, and an event map with the sound's onsets and beats. `--lean` leaves these out. The fields are in
+  and motion energy, and an event map with the sound's onsets and beats. `--lean` leaves these out and finds its cuts with the scene
+  score, as the command did before. The fields are in
   [`docs/READ_FORMAT.md`](docs/READ_FORMAT.md), "The standalone timeline's extra measures".
 - `content-watch cuts <file>` prints the cuts, the sudden changes that are not cuts, and the shots, each naming the
   earlier shot whose camera setup it returns to. `--compare` adds the cuts ffmpeg's scene score finds.
@@ -226,7 +227,7 @@ announced to before they ship, in the pull request that carries them:
 | taste-engine | `read.shots` gains `cut_finder`, `cut_details`, `not_cuts`, `frames_read` and, on a shot, `continues`. `read_md` can gain a "Sudden changes that are not cuts" line and "back to the camera setup of shot N" on a shot. `post`, `heard`, `words_text` and `machine_stills` are untouched. | The new fields and lines, and that cut counts on a video read again can differ from an earlier reading, because the cut finder changed. |
 | content-engine: week options for plan-week and the Inspiration candidates | The same new lines in `read_md`. `id`, `sha256`, `source_url`, `platform` and `shape` are untouched. | The same. |
 | content-engine's video engine (a new reader, not one that relies on anything yet) | `content-watch timeline` keeps `word_timings`, `face_samples`, `text_boxes`, `screen_text_track`, `cuts`, `shots` (with `look` and `motion_energy`) and `event_map`; `content-watch cuts` and `content-watch events` print one measure each. | That these exist, where they are documented, and that they have been measured on drawn clips only. |
-| content-engine's UX-feedback lane | Nothing: the lane asks for none of the added measures, and `feedback.md` and the stills are as before. | That nothing changes for it. |
+| content-engine's UX-feedback lane | Nothing. The lane asks for none of the added measures, and it still finds its cuts with ffmpeg's scene score, so a feedback recording gets the cuts, the stills, the `feedback.md` and the cost it had before. A test refuses the lane if the frame-difference finder or any added measure runs on it. | That nothing changes for it. |
 | Control Center's North Star reader | Nothing it reads. A video reading makes one pass over the frames for its cuts, as before. | That the cut finder changed, in case a reading's time moves. |
 | music-watcher | Nothing: `fetch` and `audio` are untouched. | Nothing to tell. |
 

@@ -496,6 +496,18 @@ class StandaloneTimelineKeepsEverythingTests(unittest.TestCase):
         self.assertNotIn("## Shots", (self.lean_folder / "timeline.md").read_text(encoding="utf-8"))
         self.assertEqual(set(self.lean.data["source"]), {"file", "sha256", "bytes", "width", "height", "has_audio"})
 
+    def test_lean_finds_its_cuts_with_the_scene_score_as_before(self):
+        from content_watcher.read import cutfinder
+
+        refuse = AssertionError("the frame-difference finder ran on a lean timeline")
+        with mock.patch.object(cutfinder, "signatures", side_effect=refuse), \
+                mock.patch.object(visual, "frame_cuts", side_effect=refuse), \
+                mock.patch.object(visual, "shot_cuts", wraps=visual.shot_cuts) as asked, \
+                mock.patch.object(audio, "transcribe", return_value=self.heard), \
+                mock.patch.object(visual, "faces", return_value=json.loads(json.dumps(self.faces))):
+            build_standalone(self.clip, self.root / "lean-again", profile="social", measures=False)
+        self.assertEqual([call.kwargs["finder"] for call in asked.call_args_list], ["scene_score"])
+
     def test_a_readings_timeline_stays_the_size_it_was(self):
         timeline = self.reading.read["timeline"]
         for key in ADDED:

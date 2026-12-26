@@ -153,9 +153,9 @@ class FeedbackLaneTests(unittest.TestCase):
         self.assertEqual(self.video.read_bytes(), before)
         self.assertEqual(sorted(p.name for p in self.bugs.iterdir()), ["run.mp4"])
 
-    def test_a_feedback_timeline_costs_and_holds_what_it_always_did(self):
+    def test_a_feedback_timeline_holds_what_it_always_did(self):
         # The standalone command keeps word boxes, cuts by frame, shot grades and an event map since 26 December
-        # 2026; this lane asks for none of them, so a feedback recording is read as fast as before.
+        # 2026; this lane asks for none of them.
         self.run_once(self.job(), put=fake_put([]))
         made = list((self.state / "feedback" / ID).glob("*/timeline.json"))
         self.assertEqual(len(made), 1)
@@ -163,6 +163,27 @@ class FeedbackLaneTests(unittest.TestCase):
         for added in ("word_timings", "face_samples", "screen_text_track", "cuts", "shots", "event_map"):
             self.assertNotIn(added, data)
         self.assertTrue(all("text_boxes" not in entry for entry in data["entries"]))
+
+    def test_a_feedback_recording_is_cut_by_the_scene_score_and_none_of_the_new_measures_run(self):
+        # The lane must cost what it did: the frame-difference finder (which holds every frame in memory) and the
+        # event map never run on a feedback recording, and its cuts are the scene score's, as before 26 December.
+        from content_watcher.read import cutfinder, events, look, visual
+
+        old_cuts = [t for t in visual.cuts(self.video) if 0.1 < t < 1e9]
+        refuse = AssertionError("a new measure ran on a feedback recording")
+        with mock.patch.object(cutfinder, "signatures", side_effect=refuse), \
+                mock.patch.object(cutfinder, "frame_times", side_effect=refuse), \
+                mock.patch.object(visual, "frame_cuts", side_effect=refuse), \
+                mock.patch.object(events, "event_map", side_effect=refuse), \
+                mock.patch.object(look, "shot_looks", side_effect=refuse), \
+                mock.patch.object(visual, "shot_cuts", wraps=visual.shot_cuts) as asked:
+            stub, counts = self.run_once(self.job(), put=fake_put([]))
+        self.assertEqual(counts["feedback.done"], 1, dict(counts))
+        self.assertEqual([call.kwargs["finder"] for call in asked.call_args_list], ["scene_score"])
+        data = json.loads(next((self.state / "feedback" / ID).glob("*/timeline.json")).read_text(encoding="utf-8"))
+        cut_stills = [entry["t"] for entry in data["entries"] if "cut" in entry.get("triggers", [])]
+        for t in cut_stills:
+            self.assertTrue(any(abs(t - cut) < 0.3 for cut in old_cuts), (t, old_cuts))
 
     def test_a_recording_not_synced_yet_goes_back_to_the_queue(self):
         stub, counts = self.run_once(self.job(drive_path="Ventures/Bugs & Issues/later.mp4"))

@@ -138,7 +138,8 @@ Tags, all rules over what was measured: `trigger:*`, `hook` (first 3 s), `layout
 anywhere else. From 26 December 2026 its `timeline.json` also keeps what a reading measures and throws away, and
 what rebuilding a video in the same shape needs. A reading's own `timeline` carries none of this, so the stored row
 is the size it was, and the feedback lane (`content_watcher/feedback.py`) asks for none of it. `--lean` gives the
-standalone timeline as it was before. Everything here is measured on the machine; no model looks at a frame.
+standalone timeline as it was before. The feedback lane and `--lean` also keep the cut finder they had, ffmpeg's
+scene score, so their cuts, their stills and their cost are what they were. Everything here is measured on the machine; no model looks at a frame.
 
 | Field | Meaning |
 |---|---|

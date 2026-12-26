@@ -382,7 +382,9 @@ def build_standalone(path: Path, out: Path, *, profile: str = "auto", whisper_mo
     It writes nowhere else: no engine, no filing, no watch state, and never over an earlier folder.
 
     With `measures` (the default) the JSON also keeps what a rebuild of the video needs: see `_measures`. The
-    feedback lane passes False, so a feedback recording costs what it always did."""
+    feedback lane and `--lean` pass False. Their cuts then come from ffmpeg's scene score, as they did before 26
+    December 2026, so a feedback recording gets the cuts, the stills and the cost it always had: the
+    frame-difference finder is never run on it and its frames are never held in memory."""
     from .render import render_timeline_md
 
     path = Path(path)
@@ -393,7 +395,8 @@ def build_standalone(path: Path, out: Path, *, profile: str = "auto", whisper_mo
     folder = _free_folder(Path(out) / f"{stem}_{sha[:12]}")
     folder.mkdir(parents=True)
     heard = audio.transcribe(path, model_size=whisper_model) if info.has_audio else audio.Heard("silent", "no_audio_stream")
-    cut_times, cut_detail = visual.shot_cuts(path, duration=duration, fps=info.fps)
+    cut_times, cut_detail = visual.shot_cuts(path, duration=duration, fps=info.fps,
+                                             finder=None if measures else "scene_score")
     edges = [0.0, *cut_times, duration]
     spans = [(edges[i], edges[i + 1]) for i in range(len(edges) - 1) if edges[i + 1] - edges[i] > 0.05]
     frames = visual.sample_frames(path, duration, info.width, info.height)
