@@ -228,7 +228,7 @@ announced to before they ship, in the pull request that carries them:
 | content-engine: week options for plan-week and the Inspiration candidates | The same new lines in `read_md`. `id`, `sha256`, `source_url`, `platform` and `shape` are untouched. | The same. |
 | content-engine's video engine (a new reader, not one that relies on anything yet) | `content-watch timeline` keeps `word_timings`, `face_samples`, `text_boxes`, `screen_text_track`, `cuts`, `shots` (with `look` and `motion_energy`) and `event_map`; `content-watch cuts` and `content-watch events` print one measure each. | That these exist, where they are documented, and that they have been measured on drawn clips only. |
 | content-engine's UX-feedback lane | Nothing. The lane asks for none of the added measures, and it still finds its cuts with ffmpeg's scene score, so a feedback recording gets the cuts, the stills, the `feedback.md` and the cost it had before. A test refuses the lane if the frame-difference finder or any added measure runs on it. | That nothing changes for it. |
-| Control Center's North Star reader | Nothing it reads. A video reading makes one pass over the frames for its cuts, as before. | That the cut finder changed, in case a reading's time moves. |
+| Control Center's North Star reader | Nothing it reads. A video reading still decodes the frames once for its cuts, but it now also reads the file's frame timestamps and holds every frame as 2,304 grey levels while it works: about 83 MB for twenty minutes at 30 frames a second and at most 498 MB, or less when the machine has less memory free. | That the cut finder changed, in case a reading's time or memory moves. |
 | music-watcher | Nothing: `fetch` and `audio` are untouched. | Nothing to tell. |
 
 ---

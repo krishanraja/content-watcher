@@ -51,8 +51,14 @@ EXIT_LOOKBACK = 5
 EXIT_PIXEL_CHANGE = 16
 EXIT_EDGE_MARGIN = 1
 EXIT_SIDE_TOLERANCE = 2
-# About 500 MB of 64 x 36 frames: two hours at 30 frames a second. A longer film is read at a lower frame rate.
+# The most frames ever held at once: two hours at 30 frames a second, one hour at 60. Each frame is held once, as
+# 2,304 grey levels, so this many take 498 MB. A longer film is read at a lower frame rate, and so is any film on a
+# machine without that much memory to spare (`frame_budget`).
 MAX_FRAMES = 216_000
+FRAME_BYTES = SIG_W * SIG_H
+MEMORY_SHARE = 0.25  # the share of the memory free right now that the held frames may take
+MIN_RATE = 1.0  # frames a second: a film that cannot be held even this thinly is left to the scene score
+OVERRUN = 1.25  # a file that decodes this many times the frames its length and rate promise is not held at all
 
 
 def _numpy():
@@ -85,8 +91,8 @@ def frame_changes(frames) -> list[float]:
     numpy = _numpy()
     frames = as_frames(frames)
     out = [0.0] * min(len(frames), 1)
-    for begin in range(1, len(frames), 4096):  # a block at a time, so a long film is never copied whole
-        block = frames[begin - 1:begin + 4096].astype(numpy.int16)
+    for begin in range(1, len(frames), 512):  # a block at a time, so a long film is never copied whole
+        block = frames[begin - 1:begin + 512].astype(numpy.int16)
         out += [float(d) for d in numpy.abs(block[1:] - block[:-1]).mean(axis=1)]
     return out
 
@@ -280,23 +286,57 @@ def confirms_cut(diffs: list[float], cut: dict) -> bool:
     return False
 
 
-def signatures(path: Path, *, fps: float | None = None, timeout: float = 900):
-    """Every frame of a video (or `fps` frames a second) as 64 x 36 grey levels: a frames x 2304 uint8 array."""
+def free_memory() -> int | None:
+    """The bytes of memory free right now, or None where the system does not say (Windows, macOS)."""
+    import os
+
+    try:
+        return int(os.sysconf("SC_AVPHYS_PAGES")) * int(os.sysconf("SC_PAGE_SIZE"))
+    except (AttributeError, OSError, ValueError):
+        return None
+
+
+def frame_budget() -> int:
+    """How many frames may be held at once on this machine right now: `MAX_FRAMES`, or fewer when a quarter of the
+    free memory holds fewer. The worker shares 8 GB with Whisper, so a long film there is read at a lower frame
+    rate before it can be killed for memory."""
+    free = free_memory()
+    if free is None:
+        return MAX_FRAMES
+    return max(1, min(MAX_FRAMES, int(free * MEMORY_SHARE) // FRAME_BYTES))
+
+
+def signatures(path: Path, *, fps: float | None = None, timeout: float = 900, expected: int | None = None,
+               limit: int | None = None):
+    """Every frame of a video (or `fps` frames a second) as 64 x 36 grey levels: a frames x 2304 uint8 array.
+
+    The frames are read from ffmpeg a batch at a time straight into one array, so the film is held once and never
+    twice. `expected` is how many frames the caller thinks there are, which sizes that array to begin with.
+    `limit` is the most frames to hold: a file that yields more raises RuntimeError and holds nothing."""
     numpy = _numpy()
     if numpy is None:
         return None
-    ffmpeg = tools.need("ffmpeg")
-    chain = ([f"fps={fps}"] if fps else []) + [f"scale={SIG_W}:{SIG_H}:flags=area", "format=gray"]
-    # Without a frame rate asked for, each frame the file holds comes out once: ffmpeg would otherwise repeat
-    # frames to even out a film whose frames are unevenly spaced, and the copies would read as a held picture.
-    raw = tools.run_bytes(
-        [ffmpeg, "-nostdin", "-hide_banner", "-loglevel", "error", "-i", path, "-an", "-vf", ",".join(chain),
-         *([] if fps else ["-fps_mode", "passthrough"]), "-f", "rawvideo", "-"],
-        timeout=timeout,
-    )
-    size = SIG_W * SIG_H
-    count = len(raw) // size
-    return numpy.frombuffer(raw, dtype=numpy.uint8, count=count * size).reshape(count, size)
+    from . import frames as frame_reader
+
+    chain = ([f"fps={fps}"] if fps else []) + [f"scale={SIG_W}:{SIG_H}:flags=area"]
+    # Without a frame rate asked for, each frame the file holds comes out once (`picked`): ffmpeg would otherwise
+    # repeat frames to even out a film whose frames are unevenly spaced, and the copies would read as a held picture.
+    room = max(256, int((expected or 0) * 1.02) + 64)
+    if limit is not None:
+        room = min(room, limit)
+    store = numpy.empty((room, FRAME_BYTES), dtype=numpy.uint8)  # untouched rows cost no memory until written
+    count = 0
+    for batch in frame_reader.stream(path, chain, SIG_W, SIG_H, timeout=timeout, picked=not fps):
+        if limit is not None and count + len(batch) > limit:
+            raise RuntimeError(f"the file holds more than the {limit} frames that may be held at once")
+        if count + len(batch) > len(store):
+            room = max(count + len(batch), len(store) * 2)
+            grown = numpy.empty((min(room, limit) if limit is not None else room, FRAME_BYTES), dtype=numpy.uint8)
+            grown[:count] = store[:count]
+            store = grown
+        store[count:count + len(batch)] = batch.reshape(len(batch), FRAME_BYTES)
+        count += len(batch)
+    return store[:count]
 
 
 def frame_times(path: Path, timeout: float = 120) -> list[float] | None:
@@ -306,18 +346,24 @@ def frame_times(path: Path, timeout: float = 120) -> list[float] | None:
     ffprobe = tools.which("ffprobe")
     if not ffprobe:
         return None
+    # One short line a packet (`packet,0.033367`), not JSON: a two-hour film has 216,000 of them.
     ran = tools.run([ffprobe, "-v", "error", "-select_streams", "v:0", "-show_entries",
-                     "packet=pts_time:format=start_time", "-of", "json", path], timeout=timeout)
+                     "packet=pts_time:format=start_time", "-of", "csv=p=1", path], timeout=timeout)
     if ran.returncode != 0:
         return None
+    begins = 0.0
+    times: list[float] = []
     try:
-        import json
-
-        data = json.loads(ran.stdout or "{}")
-        begins = float((data.get("format") or {}).get("start_time") or 0.0)
-        times = sorted(float(packet["pts_time"]) for packet in data.get("packets") or [])
-    except (KeyError, TypeError, ValueError):
+        for line in (ran.stdout or "").splitlines():
+            kind, _, value = line.strip().partition(",")
+            value = value.split(",")[0]
+            if kind == "packet":
+                times.append(float(value))
+            elif kind == "format" and value not in ("", "N/A"):
+                begins = float(value)
+    except ValueError:
         return None
+    times.sort()
     return [max(0.0, t - begins) for t in times] or None
 
 
@@ -333,7 +379,8 @@ def uneven(times: list[float] | None) -> bool:
 def frame_cuts(path: Path, *, duration: float, fps: float, margin: float = 0.1, min_gap: float = 0.05,
                timeout: float = 900) -> dict | None:
     """The cuts of a whole video by frame, the changes that are not cuts, and the shots between the cuts, each
-    naming the earlier shot whose camera setup it returns to. None when numpy is missing or no frame decodes.
+    naming the earlier shot whose camera setup it returns to. None when numpy is missing, when no frame decodes,
+    or when the film cannot be held in the memory free at even one frame a second.
 
     A cut within `margin` seconds of either end of the film, or within `min_gap` seconds of the cut before it, is
     left out, as the reading has always done, so the shots here are the shots the reading lists."""
@@ -342,8 +389,12 @@ def frame_cuts(path: Path, *, duration: float, fps: float, margin: float = 0.1, 
     numpy = _numpy()
     if numpy is None or duration <= 0 or fps <= 0:
         return None
-    wanted = fps if duration * fps <= MAX_FRAMES else MAX_FRAMES / duration
-    frames = signatures(path, fps=None if wanted == fps else round(wanted, 3), timeout=timeout)
+    budget = frame_budget()
+    wanted = fps if duration * fps <= budget else budget / duration
+    if wanted < min(fps, MIN_RATE):
+        return None  # too long, or too little memory free, to hold even a frame a second: the scene score answers
+    frames = signatures(path, fps=None if wanted == fps else round(wanted, 3), timeout=timeout,
+                        expected=math.ceil(duration * wanted), limit=math.ceil(budget * OVERRUN))
     if frames is None or len(frames) < 2:
         return None
     # Each frame is timed by the file's own timestamp when there is one a frame. Failing that, by its number over

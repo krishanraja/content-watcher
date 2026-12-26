@@ -362,6 +362,67 @@ class FrameCutsOnVideoTests(unittest.TestCase):
         steady = events.event_map(self.clip, duration=5.0, fps=25.0, width=640, height=360, has_audio=False)
         self.assertFalse(steady["evened_out"])
 
+    def test_the_frames_are_read_a_batch_at_a_time_and_held_once(self):
+        # ffmpeg's whole output used to be collected and then copied into an array: twice the film in memory.
+        import tracemalloc
+
+        clip = self.root / "long.mp4"
+        ffmpeg("-f", "lavfi", "-t", "100", "-i", "testsrc2=size=64x36:rate=30", "-c:v", "libx264",
+               "-preset", "ultrafast", "-g", "300", str(clip))
+        with mock.patch.object(cutfinder.tools, "run_bytes", side_effect=AssertionError("the whole film at once")):
+            tracemalloc.start()
+            frames = cutfinder.signatures(clip, expected=3000)
+            peak = tracemalloc.get_traced_memory()[1]
+            tracemalloc.stop()
+        self.assertEqual(frames.shape, (3000, PIXELS))
+        self.assertLess(peak, 1.35 * frames.nbytes, f"{peak} bytes at peak for {frames.nbytes} bytes of frames")
+        grown = cutfinder.signatures(clip)  # nothing expected: the array starts at 256 frames and grows
+        self.assertTrue((grown == frames).all())
+
+    def test_the_frames_are_the_same_whatever_size_was_expected(self):
+        whole = cutfinder.signatures(self.clip, expected=125)
+        self.assertEqual(whole.shape, (125, PIXELS))
+        grown = cutfinder.signatures(self.clip)  # nothing expected: the array starts small and grows
+        self.assertTrue((grown == whole).all())
+        from content_watcher.read import frames as frame_reader
+
+        with mock.patch.object(frame_reader, "stream", wraps=frame_reader.stream) as asked:
+            cutfinder.signatures(self.clip, expected=1)
+        self.assertTrue(asked.call_args.kwargs["picked"])
+
+    def test_a_file_with_more_frames_than_may_be_held_is_refused_and_the_scene_score_answers(self):
+        with self.assertRaises(RuntimeError):
+            cutfinder.signatures(self.clip, expected=125, limit=100)
+        with mock.patch.object(cutfinder, "frame_budget", return_value=125), mock.patch.object(cutfinder, "OVERRUN", 0.5):
+            times, detail = visual.shot_cuts(self.clip, duration=5.0, fps=25.0)
+        self.assertIsNone(detail)
+        self.assertEqual(len(times), 2)
+
+    def test_with_little_memory_free_a_film_is_read_at_a_lower_frame_rate(self):
+        self.assertEqual(cutfinder.frame_budget(), min(cutfinder.MAX_FRAMES, cutfinder.frame_budget()))
+        with mock.patch.object(cutfinder, "free_memory", return_value=None):
+            self.assertEqual(cutfinder.frame_budget(), cutfinder.MAX_FRAMES)
+        with mock.patch.object(cutfinder, "free_memory", return_value=8 * 2 ** 30):
+            self.assertEqual(cutfinder.frame_budget(), cutfinder.MAX_FRAMES)
+        with mock.patch.object(cutfinder, "free_memory", return_value=50 * 4 * PIXELS):
+            self.assertEqual(cutfinder.frame_budget(), 50)
+            found = visual.frame_cuts(self.clip, duration=5.0, fps=25.0)
+        self.assertEqual((found["every_frame"], found["fps"], found["frames"]), (False, 10.0, 50))
+        self.assertEqual([round(c["t"]) for c in found["cuts"]], [2, 3])
+
+    def test_with_almost_no_memory_free_the_scene_score_answers(self):
+        with mock.patch.object(cutfinder, "free_memory", return_value=4 * PIXELS):
+            self.assertIsNone(visual.frame_cuts(self.clip, duration=5.0, fps=25.0))
+            times, detail = visual.shot_cuts(self.clip, duration=5.0, fps=25.0)
+        self.assertIsNone(detail)
+        self.assertEqual(len(times), 2)
+
+    def test_running_out_of_memory_falls_back_to_the_scene_score(self):
+        with mock.patch.object(cutfinder, "signatures", side_effect=MemoryError()):
+            times, detail = visual.shot_cuts(self.clip, duration=5.0, fps=25.0)
+        self.assertIsNone(detail)
+        self.assertEqual(len(times), 2)
+
     def test_without_timestamps_a_frame_is_timed_by_the_frame_rate(self):
         with mock.patch.object(cutfinder, "frame_times", return_value=None):
             found = visual.frame_cuts(self.clip, duration=5.0, fps=25.0)
