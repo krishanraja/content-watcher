@@ -126,7 +126,7 @@ picture is an earlier still's), `said` (the words within 2 s either side), `word
 `ux_signals`, and `tags`.
 
 Moments: the opening; just after each cut; each time the picture changes and settles; each time the words on screen
-change (OCR about twice a second, skipping repeated frames, a word misread by a letter counting as the same); and
+change (OCR twice a second in a film of 90 seconds or less and about 180 frames over a longer one, skipping repeated frames, a word misread by a letter counting as the same); and
 each spoken sentence. Moments closer than 1.5 s merge and keep every trigger; at most 40 in a reading.
 
 Tags, all rules over what was measured: `trigger:*`, `hook` (first 3 s), `layout:*`, `face:*`, `framing:*`,
@@ -147,7 +147,7 @@ scene score, so their cuts, their stills and their cost are what they were. Ever
 | `word_timings` | Every word heard, in order: `start`, `end` (seconds) and `word`. Empty when the words came from captions alone, which carry no word timings. |
 | `face_samples` | Every frame the face detector looked at, about two a second: `t`, and when a face was found `height_share`, `centre_x`, `eye_line` and `box` (left, top, width and height as shares of the frame). Empty, with `faces` in `unmeasured`, when OpenCV is not installed. |
 | `entries[].text_boxes` | On a still with words on screen: `t` (the time of the frame the words were read from), `page` (that frame's `width` and `height` in pixels), `lines` and `words`. A line has `text`, its box `x`, `y`, `w`, `h` (left edge, top edge, width and height as shares of the picture) and `size` (its tallest word as a share of the picture's height). A word has `text`, `line` (the index of its line), its box and `conf` (tesseract's confidence, 0 to 100). |
-| `screen_text_track` | The words on screen as a layout over time, from the frames read about twice a second in the `social` profile: one entry each time the words or their positions change, with `text`, `t`, `page`, `lines` and `words` as above, and `until`: the time of the first later frame read whose words or positions differ, or that has no words. The layout was on screen from `t` to `until`, because a frame is only read when the picture has changed. `until` is null when the layout was still there on the last frame read. Empty for the `ux` profile, whose stills carry their own `text_boxes`. |
+| `screen_text_track` | The words on screen as a layout over time, from the frames read in the `social` profile (twice a second in a film of 90 seconds or less, and about 180 frames spread evenly over a longer one: once a second at 3 minutes, once every 3.3 seconds at 10 minutes and never less than once every 5 seconds): one entry each time the words or their positions change, with `text`, `t`, `page`, `lines` and `words` as above, and `until`: the time of the first later frame read whose words or positions differ, or that has no words. The layout was on screen from `t` to `until`, because a frame is only read when the picture has changed. `until` is null when the layout was still there on the last frame read. Empty for the `ux` profile, whose stills carry their own `text_boxes`. |
 | `cuts` | `finder`, `fps`, `frames`, `every_frame`, `timed_by`, `uneven_frames`, `cuts` and `not_cuts`, as in "Cuts read frame by frame" above. When the scene score had to answer, `finder` is `scene_score`, `cuts` holds only times, `not_cuts` is null and `frame_cuts` is in `unmeasured`. |
 | `shots` | One entry per shot: `index`, `start`, `end`, `seconds`, `continues` (the index of the earlier shot whose camera setup it returns to, or null), `cut_in` (the `cuts` entry that starts it, for every shot but the first), `move` (the camera move, when there is one), `look` and `motion_energy`. |
 | `shots[].look` | The shot's colour grade: `frames` (how many were sampled, two a second, 160 pixels wide), `luma` and `contrast` (mean brightness and its spread, 0 to 255), `saturation` (0 to 1), `bw_share` (the share of its frames that are black and white) and `warmth` (mean red minus mean blue: below zero is a cool picture). Null, with `shot_look` in `unmeasured`, when it could not be measured. |
@@ -229,9 +229,16 @@ recording:
 | Measure | What is counted |
 |---|---|
 | `speech` | Words for each second of speaking, with the pauses between sentences left out. |
-| `screen_events` | Cuts, flashes, appears, disappears and changes from the event map, for each second. |
-| `sound_hits` | Sound onsets of strength 0.5 or more, for each second. |
+| `screen_events` | Cuts, flashes, appears, disappears and changes from the event map, for each second of the candidate and half of the pause on either side of it. |
+| `sound_hits` | Sound onsets of strength 0.5 or more, for each second of the candidate and half of the pause on either side of it. |
 | `motion` | The mean motion energy, each shot weighted by the time the stretch spends in it. |
+
+A candidate is cut to the edges of its sentences, so it leaves the pauses either side behind, while the whole
+recording's rate includes every pause. Screen events and sound hits are therefore counted over the candidate's share of
+the recording: every pause is split down the middle between the sentences either side of it, and the first and last
+sentences take the silence before and after them. Where a clip is cut can still move a count by one event, so a count
+within one event of what the recording's own rate gives for that many seconds is taken as the recording's rate. A
+stretch has to hold at least two events more than the average to score above it on these two measures.
 
 Each measure becomes the candidate's value divided by the whole recording's value, capped at 2 and halved. The score is
 the mean of the measures that could be taken, so 0.5 is the recording's own average and 1 is twice as busy on every
@@ -240,7 +247,10 @@ busier than the rest of the recording. It does not say the stretch is good, funn
 
 An empty result stays empty. `clips` is `[]` and `reason` says why when no sentence was heard, when no run of
 sentences has the asked length, when no measure could be taken, or when no stretch measures above the recording's
-own average. Nothing is ever proposed to fill the list.
+own average. Nothing is ever proposed to fill the list. A recording that is the same all the way through, with its
+screen events and sound hits evenly spread, proposes nothing: `tests/test_cw_rebuild.py` holds that on drawn
+recordings with an event map. It is not proved for every recording. A real one is never perfectly even, and a
+stretch a little above the average on speech or motion is still proposed, with its score close to 0.5.
 
 | Field | Meaning |
 |---|---|
@@ -251,7 +261,7 @@ own average. Nothing is ever proposed to fill the list.
 | `recording` | `sentences` (how many were heard) and each measure's value over the whole recording. |
 | `measured`, `unmeasured` | The names of the measures that went into the scores and of those that could not be taken. A measure whose whole-recording value is zero cannot rank anything and is listed as unmeasured. |
 | `candidates` | How many runs of sentences were scored. |
-| `clips` | Each proposal: `rank` (1 is the strongest), `start`, `end`, `seconds`, `label` (the first sentence as it was heard, cut to 80 characters), `score`, `measures` (for each measure taken: `clip`, `recording` and `ratio`), `sentences` (how many), `said` (the sentences' own words), `pause_before_s`, `pause_after_s` and `starts_on_cut` (a cut within 0.3 s of the start). |
+| `clips` | Each proposal: `rank` (1 is the strongest), `start`, `end`, `seconds`, `label` (the first sentence as it was heard, cut to 80 characters), `score`, `measures` (for each measure taken: `clip`, `recording` and `ratio`; for `screen_events` and `sound_hits`, `clip` is the rate over the clip's share of the recording as described above, so it is not the count divided by `seconds`), `sentences` (how many), `said` (the sentences' own words), `pause_before_s`, `pause_after_s` and `starts_on_cut` (a cut within 0.3 s of the start). |
 | `reason` | Only when `clips` is empty: one sentence saying why. |
 
 A recording longer than 20 minutes has no event map in its timeline, so its clips are scored on speech and motion
@@ -288,7 +298,7 @@ is reported beside the mean. The second video is read at the reference's frame r
 | `missing_content` | `share` (the share of sampled frames where a cell that holds shapes in the reference is flat in the second video), `spans` (where, in seconds), `pass` (true at 2% or less) and `texture` (the same for fine texture only, which is reported and never fails). |
 | `cuts` | `reference` and `yours` (each side's cut times on the reference's clock), `missing` (the reference's cuts the second video lacks), `extra` (cuts only the second video has), `not_cuts` (flashes and fast moves) and `pass`. A cut one frame out is the same cut. Null, with `cuts` in `unmeasured`, when the two films are too long to hold in memory. |
 | `duration` | `reference`, `yours`, `difference` and `pass` (true when the lengths are within a frame and a half). Null when only a part was compared; `pass` is null with a `note` when an offset was given. |
-| `sound` | `offset_ms` (how far the second video's sound sits from the reference's over the first 20 seconds; above zero is late), `match` and `pass` (true within one frame). `offset_ms` is null with a `note` when the sound has too few distinct starts to line up. When only one of the two has sound, `reference_has_sound`, `yours_has_sound` and a false `pass`. |
+| `sound` | `offset_ms` (how far the second video's sound sits from the reference's over the first 20 seconds; above zero is late), `match` and `pass` (true within one frame). With `--offset`, that offset is taken off the sound first, exactly as it is for the picture, and `after_offset_s` repeats it: `offset_ms` is then how far the sound sits from where the offset says it should, so a rebuild whose picture and sound are both late by the offset passes, and one whose picture is lined up by the offset while its sound is not fails. `offset_ms` is null with a `note` when the sound has too few distinct starts to line up, or when less than a second of sound is left after the offset. The search reaches half a second either way; a sound further out than that is reported as not lined up and is not failed. When only one of the two has sound, `reference_has_sound`, `yours_has_sound` and a false `pass`. |
 | `grade`, `motion` | Reported and never judged: both films' grades with their comparison, and how alike their movement over time is (`r`, `lag_s`, `peak_ratio`, `mean_ratio`). |
 | `files` | The names of `ssim.log`, `frames.tsv` and, with `--side-by-side`, `side-by-side.mp4`. |
 | `unmeasured`, `warnings` | The names of the checks that could not be taken, and plain sentences about anything that changes how the numbers read. |
@@ -354,7 +364,10 @@ taste-engine reads the folder by `drive_folder_id`; no permission was changed fo
 - An onset's `strength` is relative to the strongest onset in the same file, so it cannot be compared between files,
   and steady noise gives many weak onsets. `strong_onsets` keeps those at 0.5 or more.
 - The rebuild sheet adds no measurement of its own, so every weakness of the timeline is in it. Its text boxes run
-  to `until`, which is only as fine as the frames read: about two a second.
+  to `until`, which is only as fine as the frames read. That is half a second in a film of 90 seconds or less. A
+  longer film is read at about 180 frames spread evenly over it, so `until`, and each layout's `t`, can be up to 1
+  second late at 3 minutes, 3.3 seconds late at 10 minutes and 5 seconds late at 15 minutes or more. Do not time a
+  caption in a long film from these alone: check it against the cuts and the event map, which are read on every frame.
 - A proposed clip's score says how busy a stretch is against the rest of the same recording. It knows nothing of
   meaning: a strong point made slowly over a still screen scores low. Scores cannot be compared between recordings.
   It has been run on drawn recordings only.

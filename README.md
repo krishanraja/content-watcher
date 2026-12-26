@@ -189,7 +189,9 @@ content-watch rebuild timelines/reel_ab12/timeline.json   # a timeline already m
 recording, each a run of whole sentences between 15 and 60 seconds, with its start, its end, its first sentence as a
 label and a score. The score is built only from counts made in the stretch (words while speaking, screen events,
 strong sound hits, movement), each set against the same count over the whole recording, so 0.5 is the recording's own
-average. It says a stretch is busier than the rest. It does not say the stretch is good. When nothing was heard, or
+average. Screen events and sound hits are counted over the stretch and half of the pause on either side of it, and one
+event more or fewer than the average counts as the average, so a stretch is not called busy only because of where it
+was cut. The score says a stretch is busier than the rest. It does not say the stretch is good. When nothing was heard, or
 nothing stands above the average, the list is empty and a sentence says why: nothing is ever made up to fill it.
 `--min-seconds`, `--max-seconds` and `--count` change the limits. A recording over 20 minutes is scored on speech and
 movement alone unless `--map-all` is given, and reading one can need `--budget 3600` for the time it takes.
@@ -200,7 +202,8 @@ under `matches/`. It reports the mean SSIM, the 5th percentile, and the 5th perc
 4x4 grid, because a missing caption drags one cell down while the whole picture still scores high. It also lists the
 cuts one video has and the other lacks, both lengths, parts of the picture left empty, and how far apart the two
 sounds sit. It exits 0 for a match, 1 for no match and 2 when it could not run. `--offset 0.5` lines up a second
-video that starts half a second late, `--start` and `--end` compare a part, and `--width 480` makes a long
+video that starts half a second late, picture and sound together, so the sound is then judged against where the
+offset puts it; `--start` and `--end` compare a part, and `--width 480` makes a long
 comparison quicker. The marks are HyperFrames' own and are provisional: they have been tried on drawn clips only.
 
 None of the three has been run on a real video yet. Each was proved on clips ffmpeg drew and on timelines written by
