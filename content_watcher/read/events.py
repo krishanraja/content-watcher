@@ -14,7 +14,11 @@ the License.
 Changes from the original: rewritten in Python on numpy; the frames are decoded in grey only, and the colour
 frames a strip picture shows are fetched afterwards; the cuts that confirm a whole-frame change are read from real
 64 x 36 frames (`cutfinder.py`), where the original hands its 160-pixel frames to code written for 64 x 36 ones;
-a long film is read a stretch at a time (`event_map`). The thresholds are the original's.
+a long film is read a stretch at a time (`event_map`); a frame is numbered and timed by the file's own timestamps,
+as the cut finder numbers and times it, where the original counts frames from the frame rate; and a run of
+whole-frame changes that holds a frame the cut finder confirmed keeps that frame as a cut, where the original
+tests only the run's first frame and so loses a cut that comes straight out of a fast-moving shot. The thresholds
+are the original's.
 
 How it works: the frame is read 160 pixels wide in grey and split into a grid of cells (four by four unless asked
 otherwise). Each cell's change from frame to frame gives runs of activity. A run that joins two looks that each
@@ -26,6 +30,7 @@ looking at frame by frame.
 
 from __future__ import annotations
 
+import bisect
 import math
 from pathlib import Path
 
@@ -199,14 +204,17 @@ def _bursting(numpy, grey, delta, regions: list[dict], skip, thr: float, fps: fl
 
 
 def detect(grey, *, fps: float, first_frame: int = 0, grid: tuple[int, int] | None = (CUT_GRID, CUT_GRID),
-           roi: list[int] | None = None, whole=None, real_cuts: set[int] | None = None, thr: float = 5.0) -> dict:
+           roi: list[int] | None = None, whole=None, real_cuts: set[int] | None = None, thr: float = 5.0,
+           times: list[float] | None = None) -> dict:
     """Every cut, flash, appear, disappear, change and hold in a run of grey frames.
 
     `grey` is frames x height x width, 160 wide, of the region measured. `grid` is (columns, rows), or None to
     measure the region as one piece. `roi` is that region in the film's own pixels (x, y, width, height), used to
     report where an event is. `whole` is the whole frame in grey when the region is only part of it. `real_cuts`
     is the set of frames the 64 x 36 cut finder calls a cut; without it a whole-frame change must stand alone in
-    time to count. Returns `events`, and `shown`: the events a strip picture should show, each with the frames
+    time to count. `times` is when each frame of the whole film is shown, by the film's own numbering (the
+    frame numbered `first_frame + i` is at `times[first_frame + i]`); without it a frame is timed by its number
+    over `fps`. Returns `events`, and `shown`: the events a strip picture should show, each with the frames
     either side of it and its box."""
     numpy = _numpy()
     grey = numpy.asarray(grey)
@@ -221,7 +229,7 @@ def detect(grey, *, fps: float, first_frame: int = 0, grid: tuple[int, int] | No
     roi = roi or [0, 0, width, height]
 
     def at(i: int) -> dict:
-        return {"frame": first_frame + i, "t": round((first_frame + i) / fps, 3)}
+        return {"frame": first_frame + i, "t": frame_time(first_frame + i, fps, times)}
 
     # Cuts are read on the whole frame: the grid's own cells, or with one region a 4 x 4 grid of the whole frame.
     cols, rows = grid or (CUT_GRID, CUT_GRID)
@@ -235,7 +243,7 @@ def detect(grey, *, fps: float, first_frame: int = 0, grid: tuple[int, int] | No
         i, j = span
         return j == i and all((a == i and b == j) or b < i - 3 or a > j + 3 for a, b in cuts)
 
-    cuts = [span for span in cuts if span[0] in real or alone(span)]
+    cuts = confirmed_cuts(cuts, real, alone)
     regions = grid_cells(grid[0], grid[1], width, height) if grid else [{"name": "roi", "rect": [0, 0, width, height]}]
 
     def covered(a: int, b: int) -> bool:
@@ -284,7 +292,7 @@ def detect(grey, *, fps: float, first_frame: int = 0, grid: tuple[int, int] | No
     cut_events = [{"type": "cut", **at(i), **({"frames": j - i + 1} if j > i else {}), "magnitude": cells_mean(i),
                    "before": i - 1, "after": j, "rect": None} for i, j in cuts]
     still = _changes(numpy, whole_delta if grid else delta, [0, 0, EVENT_W, whole_h if grid else height])
-    held = holds(still, fps, first_frame)
+    held = holds(still, fps, first_frame, times)
 
     # The strip keeps the biggest: cuts and flashes, then steps by cells x magnitude, then changes by magnitude.
     def weight(found: dict) -> float:
@@ -303,10 +311,45 @@ def detect(grey, *, fps: float, first_frame: int = 0, grid: tuple[int, int] | No
             "still_series": still}
 
 
-def holds(still: list[float], fps: float, first_frame: int = 0) -> list[dict]:
+def frame_time(frame: int, fps: float, times: list[float] | None = None) -> float:
+    """When a frame is shown: by the file's own timestamps when they are given and reach it, else its number over
+    the frame rate."""
+    if times is not None and 0 <= frame < len(times):
+        return round(times[frame], 3)
+    return round(frame / fps, 3)
+
+
+def frame_at(seconds: float, fps: float, times: list[float] | None = None) -> int:
+    """The number of the first frame shown at or after `seconds`, by the same clock as `frame_time`."""
+    if times is not None:
+        return bisect.bisect_left(times, seconds - 1e-6)
+    return math.ceil(seconds * fps - 1e-6)
+
+
+def confirmed_cuts(spans: list[list[int]], real: set[int], alone) -> list[list[int]]:
+    """The runs of whole-frame change that are cuts. A run holding frames the cut finder confirmed (`real`) gives
+    those frames as the cut, each unbroken stretch of them one cut, and the rest of the run is motion: a hard cut
+    straight out of, or into, a fast-moving shot is kept and the frames of movement beside it are not made part
+    of it. A run with no confirmed frame is a cut only when it stands alone in time (`alone`)."""
+    out: list[list[int]] = []
+    for span in spans:
+        inside = [frame for frame in range(span[0], span[1] + 1) if frame in real]
+        if not inside:
+            if alone(span):
+                out.append(span)
+            continue
+        for frame in inside:
+            if out and out[-1][1] == frame - 1 and out[-1][0] >= span[0]:
+                out[-1][1] = frame
+            else:
+                out.append([frame, frame])
+    return out
+
+
+def holds(still: list[float], fps: float, first_frame: int = 0, times: list[float] | None = None) -> list[dict]:
     """The holds in a series of whole-picture changes, one value a frame: each stretch of 0.3 s or more with
     nothing moving, with the frame it starts on and how long it lasts."""
-    return [{"type": "hold", "frame": first_frame + i, "t": round((first_frame + i) / fps, 3),
+    return [{"type": "hold", "frame": first_frame + i, "t": frame_time(first_frame + i, fps, times),
              "seconds": round(n / fps, 2)} for i, n in _stills(still, fps)]
 
 
@@ -356,28 +399,62 @@ def _crop(roi: list[int] | None, width: int, height: int) -> tuple[list[str], in
     return [f"scale={EVENT_W}:{out_h}"], out_h, 0
 
 
+def frame_clock(path: Path, even_out: bool | None = None, frame_times: list[float] | None = None,
+                by_frame_rate: bool = False) -> tuple[bool, list[float] | None]:
+    """How the frames of a film are numbered and timed: whether it is read at a steady rate (`even_out`, for a film
+    whose frames are unevenly spaced), and otherwise when each of the file's own frames is shown. A film read by
+    its own frames has frame n at `times[n]`, which is how the cut finder numbers and times it too. The times are
+    None when ffprobe cannot give them or `by_frame_rate` says not to use them, and a frame is then timed by its
+    number over the frame rate."""
+    if even_out:
+        return True, None
+    if frame_times is None and not (by_frame_rate and even_out is not None):
+        frame_times = cutfinder.frame_times(path)
+    if even_out is None and cutfinder.uneven(frame_times):
+        return True, None
+    return False, None if by_frame_rate else frame_times
+
+
 def detect_in_video(path: Path, *, fps: float, width: int, height: int, start: float, end: float,
                     grid: tuple[int, int] | None = (CUT_GRID, CUT_GRID), roi: list[int] | None = None,
                     thr: float = 5.0, timeout: float = 600, known_cuts: set[int] | None = None,
-                    even_out: bool = False) -> dict:
+                    even_out: bool | None = None, frame_times: list[float] | None = None,
+                    by_frame_rate: bool = False) -> dict:
     """`detect` on the frames of one stretch of a video file. `known_cuts` are the frames of the whole film the
     cut finder already called cuts; without them this stretch is read once more at 64 x 36 to find them.
     `even_out` is for a film whose frames are unevenly spaced: it is read at a steady `fps` frames a second, so
-    that a frame's number gives its time."""
-    numpy = _numpy()
+    that a frame's number gives its time. None works it out from the file. `frame_times` are the file's frame
+    timestamps (`cutfinder.frame_times`) when the caller has read them already. `by_frame_rate` numbers the frames
+    from the frame rate even when the file has timestamps. The result says which was used in `timed_by`."""
     seconds = max(0.0, end - start)
-    first = math.ceil(start * fps - 1e-6)
-    filters, out_h, cropped = _crop(roi, width, height)
-    steady = [f"fps={fps}"] if even_out else []
-    filters = [*steady, *filters]
-    if even_out:
-        known_cuts = None  # they were numbered on the file's own frames, not on the evened-out ones
-    grey = frame_reader.read(path, filters, EVENT_W, out_h, start=start, seconds=seconds, timeout=timeout)
+    even_out, times = frame_clock(path, even_out, frame_times, by_frame_rate)
+    crop, out_h, cropped = _crop(roi, width, height)
+    # Read at a steady rate, the first frame is the one at 0 s even when the picture starts later than the sound.
+    steady = [f"fps={fps}:start_time=0"] if even_out else []
+    if times is None:
+        # The known cuts were numbered on the file's own frames. Read at a steady rate, or without the file's
+        # timestamps, this stretch is numbered another way, so it finds its own cuts again.
+        known_cuts = None
+
+    def read(scale: list[str], w: int, h: int, own_frames: bool):
+        # `picked` gives each of the file's own frames once. Without it ffmpeg fills a late start or a gap with
+        # copies of a frame, and the frame numbers stop being the file's.
+        return frame_reader.read(path, [*steady, *scale], w, h, start=start, seconds=seconds, timeout=timeout,
+                                 picked=own_frames)
+
+    first = frame_at(start, fps, times)
+    grey = read(crop, EVENT_W, out_h, times is not None)
+    if times is not None and first + len(grey) > len(times):
+        # More frames came out than the file has timestamps for: its own numbering cannot be trusted here, so the
+        # stretch is read again by the frame rate, and cuts numbered on the file's own frames confirm nothing.
+        times, known_cuts = None, None
+        first = frame_at(start, fps, None)
+        grey = read(crop, EVENT_W, out_h, False)
+    own_frames = times is not None
     whole = None
     if cropped:
         whole_h = frame_reader.scaled_height(width, height, EVENT_W)
-        whole = frame_reader.read(path, [*steady, f"scale={EVENT_W}:{whole_h}"], EVENT_W, whole_h, start=start,
-                                  seconds=seconds, timeout=timeout)
+        whole = read([f"scale={EVENT_W}:{whole_h}"], EVENT_W, whole_h, own_frames)
         if len(whole) != len(grey):
             whole = None
     if known_cuts is not None:
@@ -385,17 +462,18 @@ def detect_in_video(path: Path, *, fps: float, width: int, height: int, start: f
     else:
         real = None
         try:
-            signatures = frame_reader.read(path, [*steady, f"scale={cutfinder.SIG_W}:{cutfinder.SIG_H}:flags=area"],
-                                           cutfinder.SIG_W, cutfinder.SIG_H, start=start, seconds=seconds,
-                                           timeout=timeout)
+            signatures = read([f"scale={cutfinder.SIG_W}:{cutfinder.SIG_H}:flags=area"], cutfinder.SIG_W,
+                              cutfinder.SIG_H, own_frames)
             if len(signatures) == len(grey):
                 real = {cut["frame"] + k for cut in cutfinder.find_cuts(signatures.reshape(len(signatures), -1))
                         for k in range(cut["frames"])}
         except RuntimeError:
             real = None
     found = detect(grey, fps=fps, first_frame=first, grid=grid, roi=roi or [0, 0, width, height], whole=whole,
-                   real_cuts=real, thr=thr)
+                   real_cuts=real, thr=thr, times=times)
     found["first_frame"] = first
+    found["evened_out"] = bool(even_out)
+    found["timed_by"] = "timestamps" if times is not None else "frame_rate"
     return found
 
 
@@ -411,8 +489,10 @@ def draw_strip(path: Path, found: dict, target: Path, *, fps: float, width: int,
     first = found.get("first_frame", 0)
     wanted = sorted({first + event[side] for event in shown for side in ("before", "after")})
     picks = "+".join(f"eq(n\\,{n})" for n in wanted)
-    frames = frame_reader.read(path, [f"select='{picks}'", *filters], EVENT_W, out_h, channels=3, timeout=timeout,
-                               picked=True)
+    # The frames are picked by the numbering the events were found on: the file's own frames, or a steady rate.
+    steady = [f"fps={fps}:start_time=0"] if found.get("evened_out") else []
+    frames = frame_reader.read(path, [*steady, f"select='{picks}'", *filters], EVENT_W, out_h, channels=3,
+                               timeout=timeout, picked=True)
     by_frame = {n: frames[i] for i, n in enumerate(wanted) if i < len(frames)}
     w, h = EVENT_W, out_h
     per = max(1, STRIP_W // (2 * w + 12))
@@ -435,16 +515,15 @@ def draw_strip(path: Path, found: dict, target: Path, *, fps: float, width: int,
 def event_map(path: Path, *, duration: float, fps: float, width: int, height: int, has_audio: bool,
               start: float = 0.0, end: float | None = None, grid: tuple[int, int] = (CUT_GRID, CUT_GRID),
               thr: float = 5.0, timeout: float = 900, known_cuts: set[int] | None = None,
-              even_out: bool | None = None) -> dict:
+              even_out: bool | None = None, by_frame_rate: bool = False) -> dict:
     """The whole map of a video, or of the part between `start` and `end`: the events on a grid, the shots between
     its cuts, the holds of half a second or more, the sound's onsets, beats and tempo, and the windows worth
     looking at frame by frame. A film longer than 40 s is read 40 s at a time."""
     from . import rhythm
 
     end = duration if end is None else min(end, duration)
-    if even_out is None:
-        even_out = cutfinder.uneven(cutfinder.frame_times(path))
-    first = math.ceil(start * fps - 1e-6)
+    even_out, times = frame_clock(path, even_out, by_frame_rate=by_frame_rate)
+    first = frame_at(start, fps, times)
     events: list[dict] = []
     still: list[float] = []  # the whole picture's change on every frame, across all the stretches
     at = start
@@ -453,17 +532,23 @@ def event_map(path: Path, *, duration: float, fps: float, width: int, height: in
         opening, closing = at <= start, stop >= end - 1e-6
         found = detect_in_video(path, fps=fps, width=width, height=height, start=at if opening else at - LEAD_S,
                                 end=stop, grid=grid, thr=thr, timeout=timeout, known_cuts=known_cuts,
-                                even_out=even_out)
+                                even_out=even_out, frame_times=times, by_frame_rate=by_frame_rate)
+        if times is not None and found["timed_by"] != "timestamps":
+            # One stretch could not be numbered by the file's own frames, so no stretch can be: start again by
+            # the frame rate, which numbers every stretch the same way.
+            return event_map(path, duration=duration, fps=fps, width=width, height=height, has_audio=has_audio,
+                             start=start, end=end, grid=grid, thr=thr, timeout=timeout, known_cuts=None,
+                             even_out=even_out, by_frame_rate=True)
         # Each stretch answers for the events that start in it, less its last half second, which the next one
         # reads with the frames that follow.
-        keep_from = first if opening else math.ceil((at - TAIL_S) * fps - 1e-6)
-        keep_to = math.inf if closing else math.ceil((stop - TAIL_S) * fps - 1e-6)
+        keep_from = first if opening else frame_at(at - TAIL_S, fps, times)
+        keep_to = math.inf if closing else frame_at(stop - TAIL_S, fps, times)
         events += [event for event in found["events"]
                    if event["type"] != "hold" and keep_from <= event["frame"] < keep_to]
         offset = first + len(still) - found.get("first_frame", first)
         still += found.get("still_series", [])[max(0, offset):]
         at = stop
-    events += holds(still, fps, first)
+    events += holds(still, fps, first, times)
     events.sort(key=lambda e: e["frame"])
     frames = len(still)
     sound = None
@@ -483,6 +568,7 @@ def event_map(path: Path, *, duration: float, fps: float, width: int, height: in
         "fps": round(fps, 3),
         "frames": frames,
         "evened_out": bool(even_out),
+        "timed_by": "timestamps" if times is not None else "frame_rate",
         "thr": thr,
         "counts": count_events(events),
         "shots": [{"start": round(edges[i], 3), "end": round(edges[i + 1], 3)} for i in range(len(edges) - 1)],

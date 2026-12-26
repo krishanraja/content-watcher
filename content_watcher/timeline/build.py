@@ -361,8 +361,10 @@ def _measures(path: Path, built: Built, *, info, duration: float, spans: list[tu
     else:
         try:
             known = None
-            if cut_detail and cut_detail["every_frame"] and not cut_detail["uneven_frames"]:
-                # The cut finder has read every frame already: its cuts confirm the map's, with no second pass.
+            if (cut_detail and cut_detail["every_frame"] and not cut_detail["uneven_frames"]
+                    and cut_detail["timed_by"] == "timestamps"):
+                # The cut finder has read every frame already, numbered by the file's own timestamps as the map
+                # numbers them: its cuts confirm the map's, with no second pass.
                 known = {cut["frame"] + k for cut in cut_detail["cuts"] for k in range(cut.get("frames", 1))}
             data["event_map"] = events.event_map(
                 path, duration=duration, fps=info.fps, width=info.width, height=info.height,

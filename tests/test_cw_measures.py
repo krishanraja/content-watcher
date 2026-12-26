@@ -317,6 +317,179 @@ class EventMapTests(unittest.TestCase):
     def test_under_three_frames_there_is_nothing_to_say(self):
         self.assertEqual(events.detect(numpy.zeros((2, 90, 160), dtype=numpy.uint8), fps=25.0)["events"], [])
 
+    def test_a_confirmed_cut_inside_a_run_of_whole_frame_changes_is_kept_as_the_cut(self):
+        def never(span):
+            return False
+
+        # Frames 5 to 9 all change everywhere: a fast-moving shot that ends on a hard cut at frame 9.
+        self.assertEqual(events.confirmed_cuts([[5, 9]], {9}, never), [[9, 9]])
+        self.assertEqual(events.confirmed_cuts([[5, 9]], {5, 6}, never), [[5, 6]])  # a cut into a moving shot
+        self.assertEqual(events.confirmed_cuts([[5, 9]], {5, 9}, never), [[5, 5], [9, 9]])
+        self.assertEqual(events.confirmed_cuts([[5, 9], [20, 20]], set(), lambda span: span == [20, 20]), [[20, 20]])
+        self.assertEqual(events.confirmed_cuts([[5, 5], [6, 6]], {5, 6}, never), [[5, 5], [6, 6]])
+
+    def test_a_hard_cut_straight_out_of_a_fast_moving_shot_is_a_cut_in_the_map(self):
+        # Twenty frames of a picture sliding a third of its width a frame (every cell changes on every frame),
+        # then a hard cut on frame 20 to a still picture. The map used to test only the run's first frame against
+        # the cut finder's cuts, and so reported this cut as nothing but movement.
+        rng = numpy.random.default_rng(7)
+        wide = numpy.kron(rng.integers(0, 255, (9, 160), dtype=numpy.uint8), numpy.ones((10, 10), dtype=numpy.uint8))
+        moving = [wide[:, 53 * k % 1440:53 * k % 1440 + 160] for k in range(20)]
+        after = numpy.kron(rng.integers(0, 255, (3, 4), dtype=numpy.uint8), numpy.ones((30, 40), dtype=numpy.uint8))
+        grey = numpy.stack([*moving, *([after] * 20)])
+        without = events.detect(grey, fps=25.0, real_cuts=set())
+        self.assertEqual([e for e in without["events"] if e["type"] == "cut"], [])
+        found = events.detect(grey, fps=25.0, real_cuts={20})
+        cuts = [e for e in found["events"] if e["type"] == "cut"]
+        self.assertEqual([(e["frame"], e["t"]) for e in cuts], [(20, 0.8)])
+        self.assertNotIn("frames", cuts[0])
+
+    def test_a_frame_is_timed_by_the_files_timestamps_when_they_are_given(self):
+        self.assertEqual(events.frame_time(10, 25.0), 0.4)
+        self.assertEqual(events.frame_time(10, 25.0, [0.35 + k / 25 for k in range(20)]), 0.75)
+        self.assertEqual(events.frame_time(30, 25.0, [0.35 + k / 25 for k in range(20)]), 1.2)  # past the list
+        self.assertEqual(events.frame_at(1.0, 25.0), 25)
+        self.assertEqual(events.frame_at(0.75, 25.0, [0.35 + k / 25 for k in range(20)]), 10)
+        self.assertEqual(events.frame_at(0.0, 25.0, [0.35 + k / 25 for k in range(20)]), 0)
+        held = events.holds([0.0] * 20, 25.0, 0, [0.35 + k / 25 for k in range(20)])
+        self.assertEqual((held[0]["frame"], held[0]["t"]), (0, 0.35))
+
+
+def _late_picture(path: Path, source: Path, late: float, seconds: float) -> Path:
+    """The same film with its picture starting `late` seconds after its sound, as many phone recordings do."""
+    ffmpeg("-itsoffset", str(late), "-i", str(source), "-f", "lavfi", "-t", str(seconds + late), "-i",
+           "sine=frequency=440:sample_rate=44100", "-map", "0:v", "-map", "1:a", "-c:v", "copy", "-c:a", "aac", str(path))
+    return path
+
+
+@NEEDS
+class EventMapNumbersFramesAsTheCutFinderDoesTests(unittest.TestCase):
+    """A film whose picture starts later than its sound. ffmpeg used to pad the gap with copies of the first frame
+    for the event map and not for the cut finder, so the two numbered the same cut ten frames apart in one file."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory(prefix="cw-late-test-")
+        cls.root = Path(cls.tmp.name)
+        cls.plain = _event_clip(cls.root / "events.mp4")
+        cls.late = _late_picture(cls.root / "late.mp4", cls.plain, 0.4, 3.0)
+        cls.cuts = visual.frame_cuts(cls.late, duration=3.4, fps=25.0)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.tmp.cleanup()
+
+    def cut_events(self, found: dict) -> list[tuple[int, float]]:
+        return [(e["frame"], e["t"]) for e in found["events"] if e["type"] == "cut"]
+
+    def test_the_picture_really_starts_late(self):
+        from content_watcher.read import cutfinder
+
+        times = cutfinder.frame_times(self.late)
+        self.assertEqual(len(times), 75)
+        self.assertAlmostEqual(times[0], 0.4, delta=0.03)
+        self.assertEqual([(c["frame"], c["t"]) for c in self.cuts["cuts"]], [(50, round(times[50], 3))])
+
+    def test_the_map_and_the_cut_finder_give_one_cut_one_frame_and_one_time(self):
+        known = {cut["frame"] for cut in self.cuts["cuts"]}
+        for given in (known, None):
+            found = events.event_map(self.late, duration=3.4, fps=25.0, width=320, height=180, has_audio=False,
+                                     known_cuts=given)
+            self.assertEqual(self.cut_events(found), [(c["frame"], c["t"]) for c in self.cuts["cuts"]], given)
+            self.assertEqual((found["timed_by"], found["evened_out"], found["frames"]), ("timestamps", False, 75))
+            self.assertEqual([(e["type"], e["frame"]) for e in found["events"] if e["type"] in ("appear", "flash")],
+                             [("appear", 13), ("flash", 30)])
+            self.assertEqual(len(found["shots"]), len(self.cuts["shots"]))
+
+    def test_a_film_read_in_stretches_keeps_the_same_numbers_and_times(self):
+        known = {cut["frame"] for cut in self.cuts["cuts"]}
+        with mock.patch.object(events, "STRETCH_S", 1.1), mock.patch.object(events, "LEAD_S", 0.6), \
+                mock.patch.object(events, "TAIL_S", 0.3):
+            parts = events.event_map(self.late, duration=3.4, fps=25.0, width=320, height=180, has_audio=False,
+                                     known_cuts=known)
+        whole = events.event_map(self.late, duration=3.4, fps=25.0, width=320, height=180, has_audio=False,
+                                 known_cuts=known)
+        self.assertEqual(self.cut_events(parts), self.cut_events(whole))
+        self.assertEqual([(e["type"], e["frame"], e["t"]) for e in parts["events"] if e["type"] != "hold"],
+                         [(e["type"], e["frame"], e["t"]) for e in whole["events"] if e["type"] != "hold"])
+        self.assertEqual(parts["frames"], 75)
+
+    def test_a_part_of_the_film_is_numbered_by_the_whole_films_frames(self):
+        found = events.detect_in_video(self.late, fps=25.0, width=320, height=180, start=1.5, end=3.4)
+        self.assertEqual(found["timed_by"], "timestamps")
+        self.assertEqual(self.cut_events(found), [(c["frame"], c["t"]) for c in self.cuts["cuts"]])
+
+    def test_the_strip_picture_shows_the_frames_either_side_of_the_cut(self):
+        found = events.detect_in_video(self.late, fps=25.0, width=320, height=180, start=0, end=3.4)
+        asked = []
+        real_read = frame_reader.read
+
+        def spy(path, filters, *args, **kwargs):
+            asked.append((filters, kwargs))
+            return real_read(path, filters, *args, **kwargs)
+
+        with mock.patch.object(frame_reader, "read", side_effect=spy):
+            strip = events.draw_strip(self.late, found, self.root / "strip.png", fps=25.0, width=320, height=180)
+        self.assertEqual(strip.read_bytes()[:8], b"\x89PNG\r\n\x1a\n")
+        self.assertIn("eq(n\\,49)+eq(n\\,50)", asked[0][0][0])  # frame 49 is the last blue one, 50 the first green
+        self.assertTrue(asked[0][1]["picked"])
+        frames = real_read(self.late, asked[0][0], 160, 90, channels=3, picked=True)
+        cut = sorted({e[side] for e in found["shown"] for side in ("before", "after")}).index(49)
+        self.assertGreater(int(frames[cut][45, 10, 2]), int(frames[cut][45, 10, 1]))  # blue before
+        self.assertGreater(int(frames[cut + 1][45, 10, 1]), int(frames[cut + 1][45, 10, 2]))  # green after
+
+    def test_without_timestamps_the_map_still_comes_out_timed_by_the_frame_rate(self):
+        from content_watcher.read import cutfinder
+
+        with mock.patch.object(cutfinder, "frame_times", return_value=None):
+            found = events.event_map(self.plain, duration=3.0, fps=25.0, width=320, height=180, has_audio=False)
+        self.assertEqual((found["timed_by"], self.cut_events(found)), ("frame_rate", [(50, 2.0)]))
+
+    def test_timestamps_that_do_not_cover_the_frames_are_not_trusted(self):
+        from content_watcher.read import cutfinder
+
+        short = [k / 25 for k in range(40)]  # the file decodes 75 frames
+        with mock.patch.object(cutfinder, "frame_times", return_value=short):
+            found = events.event_map(self.plain, duration=3.0, fps=25.0, width=320, height=180, has_audio=False,
+                                     known_cuts={50})
+        self.assertEqual((found["timed_by"], found["frames"], self.cut_events(found)), ("frame_rate", 75, [(50, 2.0)]))
+
+    def test_one_timeline_gives_each_cut_one_frame_and_one_time_in_both_lists(self):
+        heard = audio.Heard("silent", "no_speech")
+        with mock.patch.object(audio, "transcribe", return_value=heard), \
+                mock.patch.object(visual, "faces", return_value={"available": False}):
+            folder, built = build_standalone(self.late, self.root / "timeline", profile="social")
+        data = json.loads((folder / "timeline.json").read_text(encoding="utf-8"))
+        self.assertNotIn("event_map", data["unmeasured"])
+        by_finder = [(cut["frame"], cut["t"]) for cut in data["cuts"]["cuts"]]
+        self.assertEqual(by_finder, [(c["frame"], c["t"]) for c in self.cuts["cuts"]])
+        self.assertEqual(self.cut_events(data["event_map"]), by_finder)
+        self.assertEqual(len(data["event_map"]["shots"]), len(data["shots"]))
+        self.assertEqual(data["event_map"]["timed_by"], "timestamps")
+
+    def test_known_cuts_are_set_aside_when_the_map_is_not_numbered_by_the_files_own_frames(self):
+        # A wrong frame number handed in must not make a cut where the picture does not change.
+        found = events.detect_in_video(self.plain, fps=25.0, width=320, height=180, start=0, end=3,
+                                       known_cuts={20}, by_frame_rate=True)
+        self.assertEqual((found["timed_by"], self.cut_events(found)), ("frame_rate", [(50, 2.0)]))
+
+    def test_a_film_read_at_a_steady_rate_starts_its_count_at_nought_seconds(self):
+        found = events.event_map(self.late, duration=3.4, fps=25.0, width=320, height=180, has_audio=False,
+                                 even_out=True)
+        self.assertEqual((found["timed_by"], found["evened_out"]), ("frame_rate", True))
+        self.assertEqual(self.cut_events(found), [(60, 2.4)])  # the cut is 2.4 s into the file: 0.4 s late, then 2 s
+        strip_from = events.detect_in_video(self.late, fps=25.0, width=320, height=180, start=0, end=3.4, even_out=True)
+        asked = []
+        real_read = frame_reader.read
+
+        def spy(path, filters, *args, **kwargs):
+            asked.append(filters)
+            return real_read(path, filters, *args, **kwargs)
+
+        with mock.patch.object(frame_reader, "read", side_effect=spy):
+            events.draw_strip(self.late, strip_from, self.root / "steady.png", fps=25.0, width=320, height=180)
+        self.assertEqual(asked[0][0], "fps=25.0:start_time=0")
+
 
 TSV = "\n".join([
     "level\tpage_num\tblock_num\tpar_num\tline_num\tword_num\tleft\ttop\twidth\theight\tconf\ttext",
