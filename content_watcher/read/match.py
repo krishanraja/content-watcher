@@ -64,6 +64,7 @@ SOUND_RATE = 8000
 SOUND_HOP = 80  # samples: 10 ms
 SOUND_LAGS = 50  # hops either way: half a second
 SOUND_MIN_MATCH = 0.3
+SOUND_MIN_HOPS = 50  # the fewest 10 ms steps two sounds must share to be lined up
 
 
 def _numpy():
@@ -343,11 +344,15 @@ def _signatures(path: Path, filters: list[str], limit: int, timeout: float):
     return numpy.concatenate(found) if found else numpy.zeros((0, cutfinder.FRAME_BYTES), dtype=numpy.uint8)
 
 
-def onset_curve(path: Path, timeout: float = 120):
-    """Loudness every 10 ms of the first 20 s as a rising-edge curve: where sounds start."""
+def onset_curve(path: Path, timeout: float = 120, skip: float = 0.0):
+    """Loudness every 10 ms of 20 s of sound as a rising-edge curve: where sounds start. `skip` leaves out that
+    many seconds from the start of the file first, which is how an offset between two videos is taken off."""
     numpy = _numpy()
+    chain = "aresample=async=1:first_pts=0"
+    if skip > 0:
+        chain += f",atrim=start={skip:.6f},asetpts=PTS-STARTPTS"
     raw = tools.run_bytes([tools.need("ffmpeg"), "-nostdin", "-hide_banner", "-loglevel", "error", "-i", path, "-vn",
-                           "-af", "aresample=async=1:first_pts=0", "-t", str(SOUND_SECONDS), "-ac", "1",
+                           "-af", chain, "-t", str(SOUND_SECONDS), "-ac", "1",
                            "-ar", str(SOUND_RATE), "-f", "f32le", "-"], timeout=timeout)
     samples = numpy.frombuffer(raw, dtype="<f4")
     return onset_curve_of(samples)
@@ -376,7 +381,7 @@ def sound_offset_of(ref_curve, yours_curve, fps: float) -> dict:
     best = (-2.0, 0)
     for lag in range(-SOUND_LAGS, SOUND_LAGS + 1):
         count = min(len(ref_curve), len(yours_curve)) - abs(lag)
-        if count < 50:
+        if count < SOUND_MIN_HOPS:
             continue
         i, j = max(0, -lag), max(0, lag)
         r = _pearson(ref_curve[i:i + count], yours_curve[j:j + count])
@@ -390,10 +395,22 @@ def sound_offset_of(ref_curve, yours_curve, fps: float) -> dict:
     return {"offset_ms": offset, "match": round(best[0], 2), "pass": abs(offset) <= 1000 / fps}
 
 
-def sound_offset(reference: Path, yours: Path, ref_audio: bool, yours_audio: bool, fps: float) -> dict:
+def sound_offset(reference: Path, yours: Path, ref_audio: bool, yours_audio: bool, fps: float,
+                 offset: float = 0.0) -> dict:
+    """The sound check of two whole videos. `offset` is how late the second video is known to run (below zero:
+    early). It is taken off before the two sounds are lined up, exactly as it is for the picture, so the answer
+    is how far the sound sits from where the offset says it should, never the offset itself."""
     if not ref_audio or not yours_audio:
         return {"reference_has_sound": ref_audio, "yours_has_sound": yours_audio, "pass": ref_audio == yours_audio}
-    return sound_offset_of(onset_curve(reference), onset_curve(yours), fps)
+    ref_curve = onset_curve(reference, skip=max(0.0, -offset))
+    yours_curve = onset_curve(yours, skip=max(0.0, offset))
+    if offset and min(len(ref_curve), len(yours_curve)) < SOUND_MIN_HOPS + SOUND_LAGS:
+        return {"offset_ms": None, "match": None, "pass": True, "after_offset_s": offset,
+                "note": "too little sound is left after the offset to line the two up"}
+    result = sound_offset_of(ref_curve, yours_curve, fps)
+    if offset:
+        result["after_offset_s"] = offset
+    return result
 
 
 def _picked(path: Path, filters: list[str], indexes: list[int], width: int, height: int, timeout: float):
@@ -583,7 +600,7 @@ def compare(reference: Path, yours: Path, out: Path | None = None, *, offset: fl
         else:
             duration = {**lengths, "pass": abs(ref_seconds - yours_seconds) <= 1.5 / fps}
         try:
-            sound = sound_offset(reference, yours, ref.has_audio, mine.has_audio, fps)
+            sound = sound_offset(reference, yours, ref.has_audio, mine.has_audio, fps, offset=offset or 0.0)
         except RuntimeError:
             unmeasured.append("sound")
 
@@ -739,12 +756,17 @@ def render_md(result: dict) -> str:
     elif "offset_ms" not in sound:
         lines.append(f"The reference {'has' if sound['reference_has_sound'] else 'has no'} sound and the second video "
                      f"{'has' if sound['yours_has_sound'] else 'has none'}. This {_yes(sound['pass'])}.")
+    elif sound["offset_ms"] is None and sound.get("match") is None:
+        lines.append(f"After the offset of {sound['after_offset_s']} s is taken off, too little sound is left to line "
+                     "the two up, so their timing was not judged.")
     elif sound["offset_ms"] is None:
         lines.append("The two sounds have too few distinct starts in their first 20 seconds to line up, so their "
                      "timing was not judged.")
     else:
+        after = (f" once the offset of {sound['after_offset_s']} s you gave is taken off"
+                 if sound.get("after_offset_s") else "")
         lines.append(f"Over the first 20 seconds the second video's sound sits {sound['offset_ms']} ms from the "
-                     f"reference's (above zero is late). This {_yes(sound['pass'])}.")
+                     f"reference's{after} (above zero is late). This {_yes(sound['pass'])}.")
     lines += ["", "## Grade and motion, reported and not judged"]
     grade = result["grade"]
     if grade:

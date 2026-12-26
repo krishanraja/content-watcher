@@ -157,13 +157,20 @@ class CutAndContentTests(unittest.TestCase):
         self.assertIn("too few distinct sounds", flat["note"])
 
 
-def _reference(path: Path, *, sound: bool = False) -> Path:
-    """Three seconds at 25 frames a second, 320 x 180: a moving test pattern, then colour bars from 2.0 s."""
+BURSTS = (0.2, 0.75, 1.6, 2.35)  # seconds: tone bursts at uneven times, so only one delay lines two copies up
+
+
+def _reference(path: Path, *, sound: bool | str = False) -> Path:
+    """Three seconds at 25 frames a second, 320 x 180: a moving test pattern, then colour bars from 2.0 s. With
+    `sound`, a tone that is on for 0.04 s every 0.37 s; with `sound="uneven"`, a tone burst at each of `BURSTS`.
+    The repeating tone looks the same 0.37 s later, so a delay can only be read from the uneven one."""
     args = ["-f", "lavfi", "-i", "testsrc2=s=320x180:r=25:d=2", "-f", "lavfi", "-i", "smptebars=s=320x180:r=25:d=1"]
     graph, maps = "[0][1]concat=n=2:v=1[v]", ["-map", "[v]"]
     if sound:
         args += ["-f", "lavfi", "-t", "3", "-i", "sine=frequency=880:sample_rate=44100"]
-        graph += ";[2]volume='if(lt(mod(t,0.37),0.04),1,0)':eval=frame[a]"
+        gate = ("+".join(f"between(t,{t},{t + 0.04})" for t in BURSTS) if sound == "uneven"
+                else "if(lt(mod(t,0.37),0.04),1,0)")
+        graph += f";[2]volume='{gate}':eval=frame[a]"
         maps += ["-map", "[a]", "-c:a", "aac"]
     ffmpeg(*args, "-filter_complex", graph, *maps, *ENCODE, str(path))
     return path
@@ -294,6 +301,7 @@ class MatchOnDrawnClipsTests(unittest.TestCase):
         self.assertEqual(aligned["ssim"]["frames"], 75)
         self.assertEqual((aligned["offset_s"], aligned["duration"]["pass"]), (0.4, None))
         self.assertTrue(aligned["cuts"]["pass"])
+        self.assertTrue(aligned["pass"])
         with self.assertRaisesRegex(ValueError, "leaves no part"):
             match.compare(self.ref, self.copy, offset=30.0)
 
@@ -306,6 +314,50 @@ class MatchOnDrawnClipsTests(unittest.TestCase):
         self.assertEqual(found["cuts"]["reference"], [2.0])  # on the reference's clock, not the second video's
         self.assertTrue(found["cuts"]["pass"])
         self.assertTrue(any("10 of 75 frames fall outside" in warning for warning in found["warnings"]))
+        self.assertTrue(found["pass"])
+
+    def test_an_offset_is_taken_off_the_sound_as_well_as_the_picture(self):
+        # The offset used to line up the picture only: the two sounds were still compared from zero, so a second
+        # video correctly lined up by 0.4 s was told its sound was 400 ms out and failed.
+        loud = _reference(self.root / "bursts.mp4", sound="uneven")
+        late = self.root / "bursts-late.mp4"
+        ffmpeg("-f", "lavfi", "-i", "color=c=black:s=320x180:r=25:d=0.4", "-i", str(loud), "-filter_complex",
+               "[0][1:v]concat=n=2:v=1[v];[1:a]adelay=400:all=1[a]", "-map", "[v]", "-map", "[a]", "-c:a", "aac",
+               *ENCODE, str(late))
+        unaligned = match.compare(loud, late)
+        self.assertEqual((unaligned["sound"]["offset_ms"], unaligned["checks"]["sound"], unaligned["pass"]),
+                         (400, False, False))
+        self.assertNotIn("after_offset_s", unaligned["sound"])
+        aligned = match.compare(loud, late, offset=0.4)
+        self.assertLessEqual(abs(aligned["sound"]["offset_ms"]), 10)
+        self.assertGreater(aligned["sound"]["match"], 0.9)
+        self.assertEqual((aligned["sound"]["after_offset_s"], aligned["sound"]["pass"]), (0.4, True))
+        self.assertEqual(aligned["checks"], {"ssim": True, "complete": True, "missing_content": True, "cuts": True,
+                                             "duration": None, "sound": True})
+        self.assertTrue(aligned["pass"])
+        self.assertIn("once the offset of 0.4 s you gave is taken off", match.render_md(aligned))
+        # The other way round: the reference is the late one, so the second video runs 0.4 s early.
+        early = match.compare(late, loud, offset=-0.4)
+        self.assertLessEqual(abs(early["sound"]["offset_ms"]), 10)
+        self.assertEqual((early["sound"]["after_offset_s"], early["checks"]["sound"]), (-0.4, True))
+
+    def test_a_picture_lined_up_by_an_offset_does_not_excuse_a_sound_that_is_not(self):
+        loud = _reference(self.root / "bursts-b.mp4", sound="uneven")
+        late_picture = self.root / "bursts-late-picture.mp4"  # the picture is 0.4 s late and the sound is not
+        ffmpeg("-f", "lavfi", "-i", "color=c=black:s=320x180:r=25:d=0.4", "-i", str(loud), "-filter_complex",
+               "[0][1:v]concat=n=2:v=1[v]", "-map", "[v]", "-map", "1:a", "-c:a", "aac", *ENCODE, str(late_picture))
+        found = match.compare(loud, late_picture, offset=0.4)
+        self.assertEqual((found["sound"]["offset_ms"], found["sound"]["pass"]), (-400, False))
+        self.assertTrue(found["checks"]["ssim"])
+        self.assertFalse(found["pass"])
+
+    def test_an_offset_that_leaves_under_a_second_of_sound_says_so_and_does_not_judge_it(self):
+        loud = _reference(self.root / "bursts-c.mp4", sound="uneven")
+        sound = match.sound_offset(loud, loud, True, True, 25.0, offset=2.5)
+        self.assertEqual((sound["offset_ms"], sound["match"], sound["pass"], sound["after_offset_s"]),
+                         (None, None, True, 2.5))
+        self.assertIn("too little sound is left after the offset", sound["note"])
+        self.assertIn("too little sound is left", match.render_md({**match.compare(loud, loud), "sound": sound}))
 
     def test_a_reference_with_unevenly_spaced_frames_is_read_at_a_steady_rate_and_says_so(self):
         with mock.patch.object(cutfinder, "uneven", return_value=True):
