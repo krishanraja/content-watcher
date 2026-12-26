@@ -94,6 +94,17 @@ Every test below runs in the `tests` job of `.github/workflows/checks.yml` on ev
 - **Raise it.** Run `content-watch timeline` on one of Krish's own published cuts, on the machine that holds it. Mark by hand its cuts, the shots that return to an earlier angle and three captions' positions, and count what the timeline got wrong. Fix the largest group, and add that kind of picture to the test.
 - **Stop when.** Somebody can lay out the same cut, shot for shot and caption for caption, from `timeline.md` alone.
 
+### Rebuild sheets, proposed clips and match scores
+
+- **Bar.** `content-watch rebuild` gives each shot its timing, camera setup, text boxes, pace, grade and sound hits, and says nothing the timeline did not measure. `content-watch clips` proposes only stretches that measure above the recording's own average, and proposes nothing when none does. `content-watch match` scores a video against itself at exactly 1, and fails a video with one wrong element even when its mean is high. No mark has been set on a real video for any of the three.
+- **Good.** 26 December, on drawn clips: a white box drawn into one corner of a copy left the mean at 0.986 and dropped the worst cell's 5th percentile to 0.33, so the match failed on the cell and named `r3c3`. A cut moved by a second came back as one missing cut and one extra. On a drawn five-minute recording the one stretch with three times the words and all the screen events was proposed first, starting on its first sentence.
+- **Bad.** 26 December, found while testing: the ported comparison scored a clip against itself at 0.907 on two frames, because a frame time worked out in seconds rounded down on one side and the frames were paired one apart. Frames are now paired by whole numbers and a test holds a clip against itself at 1. A first version of the clip score counted words for each second of the clip, which made every clip beat the average just by being cut to its sentences' edges; speech is now counted for each second of speaking.
+- **Check.** Blocks the merge: `python -m unittest tests/test_cw_rebuild.py tests/test_cw_match.py`. They prove the arranging on timelines written by hand, the empty results, the pairing of frames, the cut comparison and the exit codes. They do not say whether a sheet is enough to rebuild a real cut, whether a proposed clip is worth posting, or whether the marks suit real footage.
+- **Judge.** For the sheet, whoever rebuilds a cut from it: content-engine's video engine and the person checking its result. For clips, the person who would post one. For the match, a person looking at the worst-moment pictures beside the score.
+- **Last result.** 26 December, on drawn clips and hand-written timelines only. Never run on a real video.
+- **Raise it.** Rebuild one of Krish's own published cuts from its `rebuild.md`, run `content-watch match` on the two, and write down the three numbers and whether the worst-moment pictures show what a person would call the difference. Then set the marks from that.
+- **Stop when.** A rebuild that a person calls the same cut passes the match, one they call different fails it, and both verdicts are written here with their numbers.
+
 ### Transcripts that say who spoke
 
 - **Bar.** Each line under the person who said it, and nothing leaves the computer. No mark has been set.
@@ -167,6 +178,8 @@ The steps are in [Turning feedback into learning](LEARNING.md#turning-feedback-i
 | 24 December | Two tests were skipped on every pull request | `tests/test_nothing_skipped.py` |
 | 24 December | A picture the text reader had no time for was filed as having no words | `tests/test_cw_read.py`, `UnreadTextTests` |
 | 26 December | A punch-in at the same angle and a dim hard cut were never found, and a light flash was counted as a cut | `tests/test_cw_cuts.py`: the bench table, on drawn clips |
+| 26 December | A video compared with itself scored 0.907 on two frames, paired one frame apart | `tests/test_cw_match.py`: every frame is paired with its own number |
+| 26 December | Every proposed clip beat the recording's average just by being cut to its sentences | `tests/test_cw_rebuild.py`: an even recording proposes nothing |
 | open | A reading of a real post with wrong words, missed captions or missed cuts | no check yet |
 | open | A platform changes its page and a chain stops working | no check yet; the weekly number shows it once a link is pasted |
 
@@ -177,4 +190,5 @@ The steps are in [Turning feedback into learning](LEARNING.md#turning-feedback-i
 - Whether the path still works today. Krish pastes one link; Control Center reads the rest.
 - Whether the worker runs what is on main. Read live on the worker.
 - Which cut finder is better on real footage. The default changed on 26 December on drawn clips alone, drawn by the session that ported the new finder; three hand-counted Shorts settle it, with `content-watch bench-cuts --clip`.
+- Whether the match marks suit real footage, and whether a proposed clip is one a person would post. Both wait for a real cut and a real long recording on a machine that holds them.
 - Which speech kernel is better at telling voices apart. Krish picks from the numbers of `content-watch bench-speech`; no real recording has been through it.

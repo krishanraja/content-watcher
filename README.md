@@ -143,7 +143,7 @@ content-watch transcribe recording.m4a --speakers 3 --vad sherpa          # Sile
 
 From 26 December 2026 the watcher measures what rebuilding a video in the same shape needs, all on the machine and
 with no model looking at a frame. The methods are HyperFrames' (HeyGen's open tool, Apache-2.0), ported to Python
-from commit `199c12c`; each ported file names its source and keeps the licence notice. Those five files stay
+from commit `199c12c`; each ported file names its source and keeps the licence notice. Those six files stay
 under Apache-2.0 while the rest of this repository is MIT: [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) lists
 them, and the licence's full text is at [`LICENSES/Apache-2.0.txt`](LICENSES/Apache-2.0.txt) and inside every built
 package. Nothing is sent to HeyGen or
@@ -161,7 +161,50 @@ anywhere else, and no HyperFrames program is installed or run.
 - `content-watch bench-cuts` draws twelve test clips with known cuts and runs both cut finders on them.
   `--clip <file> --cuts 1.2,3.45` scores a clip of your own against the cuts you marked.
 
-All four are local only: nothing is filed, reported or uploaded, and nothing already written is overwritten.
+- `content-watch rebuild <file>` writes a shot-by-shot rebuild sheet: see "Rebuilding, clipping and matching" below.
+- `content-watch clips <file>` proposes the strongest stretches of a long recording as clips.
+- `content-watch match <reference> <yours>` scores one video against another, frame by frame.
+
+All seven are local only: nothing is filed, reported or uploaded, and nothing already written is overwritten.
+
+### Rebuilding, clipping and matching
+
+These three commands turn the measures above into things another engine can use. None of them adds a model: the
+rebuild sheet and the clips arrange what `content-watch timeline` measured, and the match is ffmpeg's SSIM measure.
+Every field is in [`docs/READ_FORMAT.md`](docs/READ_FORMAT.md), under "The rebuild sheet", "Proposed clips" and "The
+match report".
+
+**A rebuild sheet.** `content-watch rebuild reel.mp4` reads the video as `timeline` does and writes `rebuild.json` and
+`rebuild.md` beside `timeline.json`, in a new folder under `rebuilds/`. The sheet is the skeleton of the video, one
+entry a shot: when it runs, which camera setup it is and which earlier shot it returns to, where each line of
+on-screen text sits and for how long, what was said, how fast it moves and talks, its colour grade, and the sound
+hits in it, with whether the cut lands on one. content-engine's video engine is the reader it is written for.
+
+```
+content-watch rebuild reel.mp4                      # reads the video, then writes the sheet
+content-watch rebuild timelines/reel_ab12/timeline.json   # a timeline already made: nothing is read again
+```
+
+**Proposed clips.** `content-watch clips talk.mp4` writes `clips.json` and `clips.md`: up to five stretches of a long
+recording, each a run of whole sentences between 15 and 60 seconds, with its start, its end, its first sentence as a
+label and a score. The score is built only from counts made in the stretch (words while speaking, screen events,
+strong sound hits, movement), each set against the same count over the whole recording, so 0.5 is the recording's own
+average. It says a stretch is busier than the rest. It does not say the stretch is good. When nothing was heard, or
+nothing stands above the average, the list is empty and a sentence says why: nothing is ever made up to fill it.
+`--min-seconds`, `--max-seconds` and `--count` change the limits. A recording over 20 minutes is scored on speech and
+movement alone unless `--map-all` is given, and reading one can need `--budget 3600` for the time it takes.
+
+**A match score.** `content-watch match original.mp4 rebuild.mp4` compares the second video with the first, frame by
+frame, and writes `match.json`, `match.md`, every frame's score and pictures of the worst moments into a new folder
+under `matches/`. It reports the mean SSIM, the 5th percentile, and the 5th percentile of each frame's worst cell on a
+4x4 grid, because a missing caption drags one cell down while the whole picture still scores high. It also lists the
+cuts one video has and the other lacks, both lengths, parts of the picture left empty, and how far apart the two
+sounds sit. It exits 0 for a match, 1 for no match and 2 when it could not run. `--offset 0.5` lines up a second
+video that starts half a second late, `--start` and `--end` compare a part, and `--width 480` makes a long
+comparison quicker. The marks are HyperFrames' own and are provisional: they have been tried on drawn clips only.
+
+None of the three has been run on a real video yet. Each was proved on clips ffmpeg drew and on timelines written by
+hand, in `tests/test_cw_rebuild.py` and `tests/test_cw_match.py`.
 
 ### Which cut finder readings use, and the table that decided it
 
@@ -245,7 +288,7 @@ announced to before they ship, in the pull request that carries them:
 |---|---|---|
 | taste-engine | `read.shots` gains `cut_finder`, `cut_details`, `not_cuts`, `frames_read` and, on a shot, `continues`. `read_md` can gain a "Sudden changes that are not cuts" line and "back to the camera setup of shot N" on a shot. `post`, `heard`, `words_text` and `machine_stills` are untouched. | The new fields and lines, and that cut counts on a video read again can differ from an earlier reading, because the cut finder changed. |
 | content-engine: week options for plan-week and the Inspiration candidates | The same new lines in `read_md`. `id`, `sha256`, `source_url`, `platform` and `shape` are untouched. | The same. |
-| content-engine's video engine (a new reader, not one that relies on anything yet) | `content-watch timeline` keeps `word_timings`, `face_samples`, `text_boxes`, `screen_text_track`, `cuts`, `shots` (with `look` and `motion_energy`) and `event_map`; `content-watch cuts` and `content-watch events` print one measure each. | That these exist, where they are documented, and that they have been measured on drawn clips only. |
+| content-engine's video engine (a new reader, not one that relies on anything yet) | `content-watch timeline` keeps `word_timings`, `face_samples`, `text_boxes`, `screen_text_track` (each layout with `until`), `cuts`, `shots` (with `look` and `motion_energy`) and `event_map`; `content-watch cuts` and `content-watch events` print one measure each. Three new commands write new files and change none: `content-watch rebuild` (`rebuild.json`, format `rebuild-1`, the shot-by-shot skeleton written for this engine), `content-watch clips` (`clips.json`, format `clips-1`) and `content-watch match` (`match.json`, format `match-1`). | That these exist, where they are documented, and that they have been measured on drawn clips only. That `rebuild.json` is the file to read for a rebuild, and that the match marks are provisional. |
 | content-engine's UX-feedback lane | Nothing. The lane asks for none of the added measures, and it still finds its cuts with ffmpeg's scene score, so a feedback recording gets the cuts, the stills, the `feedback.md` and the cost it had before. A test refuses the lane if the frame-difference finder or any added measure runs on it. | That nothing changes for it. |
 | Control Center's North Star reader | Nothing it reads. A video reading still decodes the frames once for its cuts, but it now also reads the file's frame timestamps and holds every frame as 2,304 grey levels while it works: about 83 MB for twenty minutes at 30 frames a second and at most 498 MB, or less when the machine has less memory free. | That the cut finder changed, in case a reading's time or memory moves. |
 | music-watcher | Nothing: `fetch` and `audio` are untouched. | Nothing to tell. |

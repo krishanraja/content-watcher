@@ -147,7 +147,7 @@ scene score, so their cuts, their stills and their cost are what they were. Ever
 | `word_timings` | Every word heard, in order: `start`, `end` (seconds) and `word`. Empty when the words came from captions alone, which carry no word timings. |
 | `face_samples` | Every frame the face detector looked at, about two a second: `t`, and when a face was found `height_share`, `centre_x`, `eye_line` and `box` (left, top, width and height as shares of the frame). Empty, with `faces` in `unmeasured`, when OpenCV is not installed. |
 | `entries[].text_boxes` | On a still with words on screen: `t` (the time of the frame the words were read from), `page` (that frame's `width` and `height` in pixels), `lines` and `words`. A line has `text`, its box `x`, `y`, `w`, `h` (left edge, top edge, width and height as shares of the picture) and `size` (its tallest word as a share of the picture's height). A word has `text`, `line` (the index of its line), its box and `conf` (tesseract's confidence, 0 to 100). |
-| `screen_text_track` | The words on screen as a layout over time, from the frames read about twice a second in the `social` profile: one entry each time the words or their positions change, with `text`, `t`, `page`, `lines` and `words` as above. Empty for the `ux` profile, whose stills carry their own `text_boxes`. |
+| `screen_text_track` | The words on screen as a layout over time, from the frames read about twice a second in the `social` profile: one entry each time the words or their positions change, with `text`, `t`, `page`, `lines` and `words` as above, and `until`: the time of the first later frame read whose words or positions differ, or that has no words. The layout was on screen from `t` to `until`, because a frame is only read when the picture has changed. `until` is null when the layout was still there on the last frame read. Empty for the `ux` profile, whose stills carry their own `text_boxes`. |
 | `cuts` | `finder`, `fps`, `frames`, `every_frame`, `timed_by`, `uneven_frames`, `cuts` and `not_cuts`, as in "Cuts read frame by frame" above. When the scene score had to answer, `finder` is `scene_score`, `cuts` holds only times, `not_cuts` is null and `frame_cuts` is in `unmeasured`. |
 | `shots` | One entry per shot: `index`, `start`, `end`, `seconds`, `continues` (the index of the earlier shot whose camera setup it returns to, or null), `cut_in` (the `cuts` entry that starts it, for every shot but the first), `move` (the camera move, when there is one), `look` and `motion_energy`. |
 | `shots[].look` | The shot's colour grade: `frames` (how many were sampled, two a second, 160 pixels wide), `luma` and `contrast` (mean brightness and its spread, 0 to 255), `saturation` (0 to 1), `bw_share` (the share of its frames that are black and white) and `warmth` (mean red minus mean blue: below zero is a cool picture). Null, with `shot_look` in `unmeasured`, when it could not be measured. |
@@ -170,6 +170,132 @@ Two smaller commands print one measure as JSON and write nothing unless asked: `
 
 The grade, the motion energy, the event map and the onset and beat tracker are HyperFrames' (Apache-2.0), ported in
 `content_watcher/read/look.py`, `events.py` and `rhythm.py`, each naming its source file.
+
+## The rebuild sheet (`content-watch rebuild`, added 26 December 2026)
+
+`content-watch rebuild <file>` reads a video exactly as `content-watch timeline <file>` does, and then writes two more
+files into the same new folder: `rebuild.json` and `rebuild.md`. Given a `timeline.json` that is already written, it
+reads nothing again and writes the two files beside it. It never writes over a file that is there.
+
+The sheet is the skeleton of one video for another engine to lay a new cut over: content-engine's video engine is the
+reader it was made for. It holds nothing the timeline did not measure. It arranges the same numbers by shot, so one
+entry answers "what happens in this shot". No model looks at a frame and nothing is uploaded. A timeline made with
+`--lean`, or the timeline inside a reading, has no shots and is refused with a sentence saying so.
+
+Top level of `rebuild.json`:
+
+| Field | Meaning |
+|---|---|
+| `format` | `rebuild-1`. Fields are only ever added. |
+| `made_from` | `timeline_format` and `profile` of the timeline the sheet was made from. |
+| `source` | `file`, `sha256`, `bytes`, `width`, `height`, `has_audio`, `fps` and `duration_s` of the video. |
+| `cut_finder` | `frame_difference` or `scene_score`: which finder gave the shots. |
+| `summary` | `shots`, `cuts`, `soft_cuts`, `camera_setups`, `median_shot_s`, `mean_shot_s`, `shortest_shot_s`, `longest_shot_s`, `cuts_per_minute`, `words`, `words_per_minute`, `text_layouts`, `bpm`, `beat_confidence`, `strong_sound_hits`, `cuts_on_a_sound_hit` (cuts within 0.1 s of a sound onset) and `cuts_on_a_beat`. A value that could not be measured is null. |
+| `camera_setups` | One entry per camera setup: `setup` (its number, from 1 in the order setups first appear), `shots` (the indexes of the shots filmed from it) and `seconds`. Empty when the scene score gave the shots, because only the frame-difference finder names setups. |
+| `not_cuts` | The sudden changes that are not cuts (light flashes and fast moves), as in `cuts.not_cuts`. |
+| `sound` | `bpm`, `beat_confidence`, `beats`, `strong_onsets` and, when no steady beat was found, `beat_reason`. Null for a film with no sound or no event map. |
+| `shots` | One entry per shot, below. |
+| `unmeasured` | The timeline's own `unmeasured` list, plus `camera_setups` when no setup could be named. |
+
+Each entry of `shots`:
+
+| Field | Meaning |
+|---|---|
+| `index` | The shot's index, from 0, the same index the timeline's `shots` uses. |
+| `timing` | `start`, `end` and `seconds`; `share_of_film` (the shot's length over the film's); `cut_in` (the cut that starts the shot, with its `frame`, `change` and `soft` when it is a soft cut; null for the first shot). |
+| `camera` | `setup` (the camera setup number, shared by every shot filmed from the same place); `returns_to_shot` (the index of the earlier shot whose setup it returns to, or null); `move` (the camera move, when one was found); `face` (from the face samples inside the shot: `samples`, `on_share`, `framing` as `close`, `medium` or `wide`, and the median `height_share`, `centre_x` and `eye_line`; null when no sample falls in the shot or faces were not measured). |
+| `text_boxes` | Each layout of on-screen words seen during the shot: `from` and `to` (the part of the shot it was on screen for), `first_read_at`, `carried_in` (true when it was already on screen when the shot started), `text`, `page`, `lines` (each line's `text`, box `x`, `y`, `w`, `h` and `size`, as shares of the picture) and `words` (how many word boxes the timeline's `screen_text_track` holds for it). For the `ux` profile each entry comes from a still and also carries `still`. |
+| `said` | `text` (the words whose start falls in the shot), `words` (how many) and `first_word_into_shot_s`. |
+| `pace` | `seconds`, `words_per_second`, `screen_events`, `screen_events_per_second`, `held_still_s` (the seconds of holds that start in the shot) and `motion_energy` (the timeline's `mean`, `peak`, `still_share` and `samples`). |
+| `grade` | The shot's `look`: `frames`, `luma`, `contrast`, `saturation`, `bw_share` and `warmth`. |
+| `sound` | `onsets` (how many sound onsets fall in the shot), `strong_hits` (each onset of strength 0.5 or more: `t`, `into_shot_s`, `strength`), `beats` (beat times in the shot), and for every shot but the first `cut_on_hit` (the nearest onset when it is within 0.1 s of the cut: `t`, `offset_s`, `strength`; else null) and `cut_on_beat`. Null when the sound was not measured. |
+| `screen_events` | The `appear`, `disappear`, `change` and `flash` events that start in the shot, each with `type`, `t`, `frame` and, when it has them, `frames`, `cells`, `roi` and `magnitude`. Null when there is no event map. |
+| `holds` | The holds that start in the shot: `t` and `seconds`. |
+| `stills` | The timeline's stills taken in the shot: `index`, `t` and `file`. |
+
+`rebuild.md` says the same in plain words: a paragraph on how to read it, "The whole film", then one block a shot
+(camera, text with where it sits, what was said, pace, grade, sound and screen events).
+
+## Proposed clips (`content-watch clips`, added 26 December 2026)
+
+`content-watch clips <file>` reads a recording as `content-watch timeline <file>` does and writes `clips.json` and
+`clips.md` into the same new folder. Given a `timeline.json` already written, it reads nothing again. It proposes the
+stretches of a long recording that measure strongest. No model reads the words or looks at a frame.
+
+A clip is a run of whole spoken sentences, so it never starts or stops inside one. Every run between `--min-seconds`
+(15) and `--max-seconds` (60) long is a candidate. Four measures are taken in each candidate and over the whole
+recording:
+
+| Measure | What is counted |
+|---|---|
+| `speech` | Words for each second of speaking, with the pauses between sentences left out. |
+| `screen_events` | Cuts, flashes, appears, disappears and changes from the event map, for each second. |
+| `sound_hits` | Sound onsets of strength 0.5 or more, for each second. |
+| `motion` | The mean motion energy, each shot weighted by the time the stretch spends in it. |
+
+Each measure becomes the candidate's value divided by the whole recording's value, capped at 2 and halved. The score is
+the mean of the measures that could be taken, so 0.5 is the recording's own average and 1 is twice as busy on every
+measure. Only candidates above 0.5 are kept, strongest first, and no two overlap. A high score says a stretch is
+busier than the rest of the recording. It does not say the stretch is good, funny or true.
+
+An empty result stays empty. `clips` is `[]` and `reason` says why when no sentence was heard, when no run of
+sentences has the asked length, when no measure could be taken, or when no stretch measures above the recording's
+own average. Nothing is ever proposed to fill the list.
+
+| Field | Meaning |
+|---|---|
+| `format` | `clips-1`. |
+| `source` | `file`, `sha256`, `width`, `height`, `has_audio`, `fps` and `duration_s`. |
+| `settings` | `min_s`, `max_s` and `count` as asked. |
+| `method` | The paragraph above, in the file itself. |
+| `recording` | `sentences` (how many were heard) and each measure's value over the whole recording. |
+| `measured`, `unmeasured` | The names of the measures that went into the scores and of those that could not be taken. A measure whose whole-recording value is zero cannot rank anything and is listed as unmeasured. |
+| `candidates` | How many runs of sentences were scored. |
+| `clips` | Each proposal: `rank` (1 is the strongest), `start`, `end`, `seconds`, `label` (the first sentence as it was heard, cut to 80 characters), `score`, `measures` (for each measure taken: `clip`, `recording` and `ratio`), `sentences` (how many), `said` (the sentences' own words), `pause_before_s`, `pause_after_s` and `starts_on_cut` (a cut within 0.3 s of the start). |
+| `reason` | Only when `clips` is empty: one sentence saying why. |
+
+A recording longer than 20 minutes has no event map in its timeline, so its clips are scored on speech and motion
+alone and `screen_events` and `sound_hits` are named in `unmeasured`. `--map-all` maps the whole recording first. That
+takes longer and holds the whole sound in memory.
+
+## The match report (`content-watch match`, added 26 December 2026)
+
+`content-watch match <reference> <yours>` compares two videos frame by frame and writes a new folder holding
+`match.json`, `match.md`, `ssim.log` (ffmpeg's own line for every frame), `frames.tsv` (every compared frame's time,
+number, score, worst cell score and worst cell) and three PNG pictures for each of the worst moments. It is how a
+rebuild is scored against the video it was rebuilt from. Everything runs on the machine with ffmpeg: no model looks at
+a frame and nothing is uploaded. The command exits 0 when the two match by the marks, 1 when they do not, and 2 when
+the comparison could not be made.
+
+The measure is SSIM, which runs from 0 to 1, where 1 is the same picture. Every frame of the second video is scored
+against the frame with the same number in the reference, once for the whole picture and once for each cell of a 4x4
+grid. A missing or misplaced element drags one cell down while the whole picture still scores high, so the worst cell
+is reported beside the mean. The second video is read at the reference's frame rate and brought to its size.
+
+| Field | Meaning |
+|---|---|
+| `format` | `match-1`. |
+| `pass` | True when no check below is false. A check that could not be measured is null and does not fail the match. |
+| `checks` | `ssim`, `complete` (every frame asked for was compared), `missing_content`, `cuts`, `duration` and `sound`: each true, false or null. |
+| `reference`, `yours` | Each file's `file`, `sha256`, `width`, `height`, `fps` and `seconds`; the reference also has `frames` and `uneven_frames`. |
+| `compared_at` | The `width`, `height`, `fps` and `grid` the comparison was made at. |
+| `window` | The first and last second of the reference that were compared. |
+| `offset_s` | How many seconds the second video was taken to run behind the reference (`--offset`). |
+| `thresholds` | The marks: `mean` (0.92), `p05` (0.85) and `cell` (0.75), or what `--min-mean`, `--min-p05` and `--min-cell` set. |
+| `ssim` | `frames` (how many were compared), `mean`, `p05` (the 5th percentile: nineteen frames in twenty score higher), `min`, `cell_p05` (the 5th percentile of each frame's worst cell) and `cell_min` (the lowest cell on any frame). `checks.ssim` is true when `mean`, `p05` and `cell_p05` each reach their mark. |
+| `worst_region` | The cell with the lowest mean over the whole comparison: `cell` (named by row and column from the top left, so `r0c0` is the top left one), `roi` (left, top, width and height in the compared picture's pixels), `mean` and `min`. |
+| `worst` | Up to `--worst` (4) moments with the lowest worst cell, at least half a second apart: `t`, `yours_t`, `frame`, `ssim`, and `cell` with its `name`, `roi`, `ssim` and `picture`. `reference` and `yours` name the pictures of both frames with the cell boxed in red. Frames whose worst cell scores 0.98 or more are never listed. |
+| `missing_content` | `share` (the share of sampled frames where a cell that holds shapes in the reference is flat in the second video), `spans` (where, in seconds), `pass` (true at 2% or less) and `texture` (the same for fine texture only, which is reported and never fails). |
+| `cuts` | `reference` and `yours` (each side's cut times on the reference's clock), `missing` (the reference's cuts the second video lacks), `extra` (cuts only the second video has), `not_cuts` (flashes and fast moves) and `pass`. A cut one frame out is the same cut. Null, with `cuts` in `unmeasured`, when the two films are too long to hold in memory. |
+| `duration` | `reference`, `yours`, `difference` and `pass` (true when the lengths are within a frame and a half). Null when only a part was compared; `pass` is null with a `note` when an offset was given. |
+| `sound` | `offset_ms` (how far the second video's sound sits from the reference's over the first 20 seconds; above zero is late), `match` and `pass` (true within one frame). `offset_ms` is null with a `note` when the sound has too few distinct starts to line up. When only one of the two has sound, `reference_has_sound`, `yours_has_sound` and a false `pass`. |
+| `grade`, `motion` | Reported and never judged: both films' grades with their comparison, and how alike their movement over time is (`r`, `lag_s`, `peak_ratio`, `mean_ratio`). |
+| `files` | The names of `ssim.log`, `frames.tsv` and, with `--side-by-side`, `side-by-side.mp4`. |
+| `unmeasured`, `warnings` | The names of the checks that could not be taken, and plain sentences about anything that changes how the numbers read. |
+
+The comparison, its marks and its 4x4 grid are HyperFrames' (Apache-2.0), ported in `content_watcher/read/match.py`
+from `packages/cli/src/measure/diff.ts`. Its project folders, segment files and checks on a re-shot person are not
+ported: this command compares two video files and nothing else.
 
 ## Machine stills (every video reading with a timeline, W3.2)
 
@@ -227,6 +353,15 @@ taste-engine reads the folder by `drive_folder_id`; no permission was changed fo
   under about 0.5 is a weak beat: irregular hits can still give a beat list at a low confidence.
 - An onset's `strength` is relative to the strongest onset in the same file, so it cannot be compared between files,
   and steady noise gives many weak onsets. `strong_onsets` keeps those at 0.5 or more.
+- The rebuild sheet adds no measurement of its own, so every weakness of the timeline is in it. Its text boxes run
+  to `until`, which is only as fine as the frames read: about two a second.
+- A proposed clip's score says how busy a stretch is against the rest of the same recording. It knows nothing of
+  meaning: a strong point made slowly over a still screen scores low. Scores cannot be compared between recordings.
+  It has been run on drawn recordings only.
+- The match marks (0.92, 0.85 and 0.75) are the ones HyperFrames ships, which its authors call provisional. They
+  have been tried here on drawn clips only. SSIM compares pictures frame for frame, so a rebuild that is right but
+  one frame late scores low on anything that moves: line it up with `--offset` first. The sound is compared over
+  its first 20 seconds only.
 - The grade is five numbers about brightness and colour. It does not name a look, and the tolerance HyperFrames uses
   to call two grades the same is, in its own words, still to be calibrated.
 - A word's box is tesseract's. Stylised captions, text over a busy moving picture and light text on a coloured
