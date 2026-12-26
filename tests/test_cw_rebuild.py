@@ -312,11 +312,11 @@ class ProposedClipsTests(unittest.TestCase):
     def test_the_counts_inside_a_clip_are_the_real_counts(self):
         data = recording()
         best = clips.propose(data)["clips"][0]
-        said = sum(1 for word in data["word_timings"] if best["start"] <= word["start"] <= best["end"])
+        said = sum(1 for word in data["word_timings"] if best["start"] <= word["start"] < best["end"])
         speaking = 4.0 * best["sentences"]  # every drawn sentence lasts four seconds
         self.assertAlmostEqual(best["measures"]["speech"]["clip"], said / speaking, places=3)
         shown = sum(1 for event in data["event_map"]["events"]
-                    if event["type"] != "hold" and best["start"] <= event["t"] <= best["end"])
+                    if event["type"] != "hold" and best["start"] <= event["t"] < best["end"])
         self.assertAlmostEqual(best["measures"]["screen_events"]["clip"], shown / best["seconds"], places=3)
 
     def test_clips_do_not_overlap_and_stop_at_the_count_asked_for(self):
@@ -381,6 +381,31 @@ class ProposedClipsTests(unittest.TestCase):
         best = found["clips"][0]
         self.assertTrue(best["start"] < 130.0 and best["end"] > 100.0)
         self.assertTrue(any(clip["starts_on_cut"] is False for clip in found["clips"]))
+
+    def test_a_word_of_the_next_sentence_is_never_counted_in_a_clip(self):
+        # Two sentences with no pause between them: the second one's first word starts as the first one ends.
+        data = recording(busy=None, events=False)
+        data["sentences"] = [{"start": 0.0, "end": 20.0, "text": "a b c d."}, {"start": 20.0, "end": 40.0, "text": "e f."},
+                             {"start": 100.0, "end": 120.0, "text": "g."}]
+        data["word_timings"] = [{"start": t, "end": t + 1, "word": w} for t, w in
+                                ((0.0, "a"), (5.0, "b"), (10.0, "c"), (15.0, "d."), (20.0, "e"), (30.0, "f."), (100.0, "g."))]
+        found = clips.propose(data, count=1)
+        self.assertEqual([(clip["start"], clip["end"]) for clip in found["clips"]], [(0.0, 20.0)])
+        self.assertEqual(found["clips"][0]["measures"]["speech"]["clip"], 0.2)  # four words in twenty seconds, not five
+
+    def test_a_shot_with_no_text_in_a_film_that_has_a_text_track_lists_none(self):
+        data = timeline_by_hand()
+        data["screen_text_track"] = data["screen_text_track"][:1]  # only BIG IDEA, gone by 5.0 s
+        data["entries"][2]["text_boxes"] = {"t": 10.0, "page": None, "lines": [_line("STRAY", 0.5)], "words": []}
+        self.assertEqual(rebuild.sheet(data)["shots"][2]["text_boxes"], [])
+
+    def test_a_ux_timeline_takes_its_text_boxes_from_its_stills(self):
+        data = timeline_by_hand()
+        data["screen_text_track"] = []
+        data["entries"][1].update({"screen_text": "Settings", "text_boxes": {
+            "t": 4.2, "page": {"width": 1280, "height": 720}, "lines": [_line("Settings", 0.05)], "words": [{"text": "Settings"}]}})
+        boxes = rebuild.sheet(data)["shots"][1]["text_boxes"]
+        self.assertEqual([(b["text"], b["from"], b["still"], b["words"]) for b in boxes], [("Settings", 4.2, 2, 1)])
 
     def test_the_pauses_either_side_are_measured(self):
         best = clips.propose(recording())["clips"][0]

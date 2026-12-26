@@ -31,13 +31,18 @@ MEASURES = ("speech", "screen_events", "sound_hits", "motion")
 
 
 def _count(times: list[float], start: float, end: float) -> int:
-    return bisect_left(times, end + 1e-9) - bisect_left(times, start - 1e-9)
+    """How many of a rising list of times fall at or after `start` and before `end`."""
+    return bisect_left(times, end - 1e-9) - bisect_left(times, start - 1e-9)
 
 
-def _motion(shots: list[dict], start: float, end: float) -> float | None:
-    """The mean motion energy between two times: each shot's mean, weighted by how long the stretch spends in it."""
+def _motion(shots: list[dict], start: float, end: float, ends: list[float] | None = None) -> float | None:
+    """The mean motion energy between two times: each shot's mean, weighted by how long the stretch spends in it.
+    `ends` is every shot's end time in order, which lets a long recording skip straight to the first shot that
+    reaches the stretch."""
     total = weight = 0.0
-    for shot in shots:
+    for shot in shots[bisect_left(ends, start) if ends else 0:]:
+        if shot["start"] >= end:
+            break
         energy = shot.get("motion_energy")
         overlap = min(end, shot["end"]) - max(start, shot["start"])
         if energy and overlap > 0:
@@ -101,7 +106,8 @@ def propose(data: dict, *, min_s: float = MIN_S, max_s: float = MAX_S, count: in
     event_map = data.get("event_map")
     event_times = sorted(event["t"] for event in (event_map or {}).get("events") or [] if event["type"] in SCREEN_EVENTS)
     strong = sorted(((event_map or {}).get("sound") or {}).get("strong_onsets") or [])
-    shots = data.get("shots") or []
+    shots = sorted(data.get("shots") or [], key=lambda shot: shot["start"])
+    shot_ends = [shot["end"] for shot in shots]
     cut_times = [shot["start"] for shot in shots[1:]]
     whole, unmeasured = baselines(data)
     result = {
@@ -153,7 +159,7 @@ def propose(data: dict, *, min_s: float = MIN_S, max_s: float = MAX_S, count: in
             if "sound_hits" in whole:
                 raw["sound_hits"] = _count(strong, start, end) / length
             if "motion" in whole:
-                moved = _motion(shots, start, end)
+                moved = _motion(shots, start, end, shot_ends)
                 if moved is not None:
                     raw["motion"] = moved
             if not raw:

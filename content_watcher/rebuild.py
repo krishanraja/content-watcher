@@ -101,7 +101,7 @@ def _text_boxes(data: dict, start: float, end: float, last: bool) -> list[dict]:
                       "first_read_at": first, "carried_in": first < start, "text": layout["text"],
                       "page": layout.get("page"), "lines": layout.get("lines") or [],
                       "words": len(layout.get("words") or [])})
-    if found:
+    if data.get("screen_text_track"):
         return found
     # The `ux` profile keeps no track: its stills carry the words they show.
     for entry in data.get("entries") or []:
