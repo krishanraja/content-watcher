@@ -17,7 +17,7 @@ original's.
 How it works: every frame is shrunk to 64 x 36 grey pixels, and the mean change from the frame before is compared
 with the change in the twelve frames either side. A change that towers over its neighbours is a cut. A smaller
 change that stands quite alone is a soft cut, which is how a punch-in at the same camera angle reads. A change the
-picture comes back from within four frames is a flash, and a change inside a run of moving frames that a zoom or a
+picture comes back from within three frames is a flash, and a change inside a run of moving frames that a zoom or a
 shift explains is a fast move; neither starts a new shot.
 """
 

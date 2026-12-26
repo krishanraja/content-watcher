@@ -74,14 +74,25 @@ Every test below runs in the `tests` job of `.github/workflows/checks.yml` on ev
 
 ### Shots, movement, sound and pace
 
-- **Bar.** Cuts within 0.15 seconds of the real ones, the right kind of camera move, and a missing measure named as missing. The 0.15 is the test's.
-- **Good.** The six-second video built in `tests/test_cw_read.py`: two cuts, one push-in and one pan, all found.
-- **Bad.** None recorded. READ_FORMAT.md says music is not told apart from speech, and a chart is not recognised.
-- **Check.** Blocks the merge: `python -m unittest tests/test_cw_read.py`. It covers cuts, one push-in, one pan, loudness and the first three seconds. It does not cover faces, tilts, fades or handheld footage.
+- **Bar.** Cuts within 0.15 seconds of the real ones, a punch-in at the same angle found, a light flash or a fast move never called a cut, the right kind of camera move, and a missing measure named as missing. The 0.15 is the test's.
+- **Good.** 26 December, on twelve drawn clips with fourteen known cuts: the frame-difference finder found 13 with 2 false cuts, and named the two-frame flash a flash. The scene score found 8 with 3 false cuts, and neither punch-in. The README has the table.
+- **Bad.** The same table: both finders missed the one-second fade, both called the eight-frame whip pan a cut, and the frame-difference finder read the end of a four-frame flash as a cut. None is recorded on a real post. READ_FORMAT.md says music is not told apart from speech, and a chart is not recognised.
+- **Check.** Blocks the merge: `python -m unittest tests/test_cw_read.py tests/test_cw_cuts.py`. The first covers cuts, one push-in, one pan, loudness and the first three seconds. The second runs the test cases of the finder this one was ported from, draws the twelve clips and fails if the frame-difference finder stops finding more true cuts than the scene score with no more false ones. Neither covers faces, tilts or handheld footage, and every clip is a test pattern.
 - **Judge.** A person counting cuts with the video open.
-- **Last result.** Never measured on a real post.
-- **Raise it.** Count the cuts in three real Shorts by hand and compare them with `shots.cuts`. A slow fade is a likely miss, because a cut is one sudden change over a fixed threshold of 0.3 in `content_watcher/read/visual.py`. Then add faces to the test.
+- **Last result.** 26 December, drawn clips only: 13 of 14 against 8 of 14. That table made the frame-difference finder the default, by the rule set before it was run: more true cuts and no more false ones. Never measured on a real post.
+- **Raise it.** Count the cuts in three real Shorts by hand and score both finders on each with `content-watch bench-cuts --clip <file> --cuts <times>`, on the machine that holds them. If the scene score wins there, set `CONTENT_WATCH_CUT_FINDER=scene_score` and write the counts here. A slow fade needs its own test: neither finder sees one. Then add faces to the test.
 - **Stop when.** Cuts per minute is within one of the hand count on those three.
+
+### What a rebuild needs: word boxes, shot grades and the event map
+
+- **Bar.** The standalone timeline (`content-watch timeline`) keeps every word's timing, every face sample and where each on-screen word sits; gives each shot its camera setup, grade and motion; and maps what appears, flashes and holds, with the sound's hits and beat. A reading and a feedback recording cost no more than before. No mark has been set for how close any of these is to what a person sees.
+- **Good.** 26 December: on a drawn clip a box appearing on frame 13, a one-frame flash on frame 30 and a cut on frame 50 each came back on its own frame, in the right cells of the grid. On five synthesised click tracks the onsets, beats and tempo were the same, number for number, as the code they were ported from, run beside it.
+- **Bad.** None recorded on a real video. On a 100-second drawn clip at 1080 by 1920 the measures added about 42 seconds to the command. READ_FORMAT.md names what is known to be weak: a low-confidence beat list from irregular hits, loose boxes around stylised captions, and a setup that a flat wall cannot match.
+- **Check.** Blocks the merge: `python -m unittest tests/test_cw_measures.py tests/test_cw_cuts.py tests/test_cw_feedback.py`. They prove each measure on drawn pictures and synthesised sound, that a failed measure is named and the timeline still comes out, and that a reading's timeline and a feedback timeline carry none of the added fields. They do not say whether a grade, a box or a beat is right on real footage.
+- **Judge.** Whoever rebuilds a cut from the sheet: a person with the video open beside `timeline.md`, and content-engine's video engine once it reads these fields.
+- **Last result.** 26 December, on drawn clips and synthesised sound only. Never measured on a real video.
+- **Raise it.** Run `content-watch timeline` on one of Krish's own published cuts, on the machine that holds it. Mark by hand its cuts, the shots that return to an earlier angle and three captions' positions, and count what the timeline got wrong. Fix the largest group, and add that kind of picture to the test.
+- **Stop when.** Somebody can lay out the same cut, shot for shot and caption for caption, from `timeline.md` alone.
 
 ### Transcripts that say who spoke
 
@@ -155,6 +166,7 @@ The steps are in [Turning feedback into learning](LEARNING.md#turning-feedback-i
 | 24 December | Losing a third of the speech still passed the spoken-words test, which looked for one word | `tests/test_cw_read.py`: at most a quarter of 58 words wrong |
 | 24 December | Two tests were skipped on every pull request | `tests/test_nothing_skipped.py` |
 | 24 December | A picture the text reader had no time for was filed as having no words | `tests/test_cw_read.py`, `UnreadTextTests` |
+| 26 December | A punch-in at the same angle and a dim hard cut were never found, and a light flash was counted as a cut | `tests/test_cw_cuts.py`: the bench table, on drawn clips |
 | open | A reading of a real post with wrong words, missed captions or missed cuts | no check yet |
 | open | A platform changes its page and a chain stops working | no check yet; the weekly number shows it once a link is pasted |
 
@@ -164,4 +176,5 @@ The steps are in [Turning feedback into learning](LEARNING.md#turning-feedback-i
 - The accuracy mark. Krish sets it, once ten posts have been measured and he can see what 10% and 30% look like.
 - Whether the path still works today. Krish pastes one link; Control Center reads the rest.
 - Whether the worker runs what is on main. Read live on the worker.
+- Which cut finder is better on real footage. The default changed on 26 December on drawn clips alone; three hand-counted Shorts settle it, with `content-watch bench-cuts --clip`.
 - Which speech kernel is better at telling voices apart. Krish picks from the numbers of `content-watch bench-speech`; no real recording has been through it.

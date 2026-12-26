@@ -22,6 +22,8 @@ content-watch doctor                # what this machine can and cannot do, namin
 content-watch read path/to/video.mp4 --out readings      # read.json + read.md, measured locally
 content-watch fetch "https://www.tiktok.com/@a/video/1" --out fetched
 content-watch timeline path/to/recording.mp4 --profile ux   # stills with what was said and shown at each; local only
+content-watch cuts path/to/video.mp4                         # every cut by frame, flashes and fast moves apart, returning camera setups
+content-watch events path/to/video.mp4                       # what appears, flashes and holds where, with the sound's hits and beat
 content-watch audio path/to/video.mp4                        # the audio track as its own file, ffmpeg only, no AI (--format wav --speech for Whisper)
 content-watch transcribe path/to/recording.m4a --speakers 3   # a conversation with who said what; local only
 content-watch voice add Krish path/to/recording.m4a --part 22:44-22:47   # enrol a voice once; transcripts name it after
@@ -137,6 +139,55 @@ content-watch transcribe recording.m4a --speakers 3 --vad sherpa          # Sile
   hand-checked transcript. It has run end to end in a cloud container on synthetic voices only; no real recording
   has been benched yet, so nothing here says which kernel is better.
 
+## Taking a video apart
+
+From 26 December 2026 the watcher measures what rebuilding a video in the same shape needs, all on the machine and
+with no model looking at a frame. The methods are HyperFrames' (HeyGen's open tool, Apache-2.0), ported to Python
+from commit `199c12c`; each ported file names its source and keeps the licence notice. Nothing is sent to HeyGen or
+anywhere else, and no HyperFrames program is installed or run.
+
+- `content-watch timeline <file>` writes the stills as before, and now also keeps every word's timing, every face
+  sample, where each on-screen word sits and how big it is, the cuts by frame, each shot's camera setup, colour grade
+  and motion energy, and an event map with the sound's onsets and beats. `--lean` leaves these out. The fields are in
+  [`docs/READ_FORMAT.md`](docs/READ_FORMAT.md), "The standalone timeline's extra measures".
+- `content-watch cuts <file>` prints the cuts, the sudden changes that are not cuts, and the shots, each naming the
+  earlier shot whose camera setup it returns to. `--compare` adds the cuts ffmpeg's scene score finds.
+- `content-watch events <file>` prints the event map of a video, or of the part between `--start` and `--end`.
+  `--out <folder>` writes it with a picture of each event's frame before and frame after.
+- `content-watch bench-cuts` draws twelve test clips with known cuts and runs both cut finders on them.
+  `--clip <file> --cuts 1.2,3.45` scores a clip of your own against the cuts you marked.
+
+All four are local only: nothing is filed, reported or uploaded, and nothing already written is overwritten.
+
+### Which cut finder readings use, and the table that decided it
+
+Readings used ffmpeg's scene score at 0.3 until 26 December 2026. The rule for changing was set before the table was
+made: the frame-difference finder becomes the default only if it finds more true cuts with no more false ones. On
+the drawn clips it found 13 of 14 true cuts with 2 false ones, against 8 of 14 with 3, so it is the default now.
+`CONTENT_WATCH_CUT_FINDER=scene_score` goes back on any machine, and every reading says which finder it used in
+`shots.cut_finder`.
+
+| Clip | What is in it | True cuts | Scene score found | Scene score false | Frame difference found | Frame difference false | Named as not a cut |
+|---|---|---|---|---|---|---|---|
+| `hard_cut` | Three different pictures joined by two hard cuts. | 2 | 2 | 0 | 2 | 0 | none |
+| `hard_cut_dim` | Two hard cuts between dim, low-contrast pictures. | 2 | 1 | 0 | 2 | 0 | none |
+| `punch_in` | One locked-off shot punched in by a quarter at 2 s and back out at 4 s: the same angle. | 2 | 0 | 0 | 2 | 0 | none |
+| `punch_in_small` | The same shot punched in by an eighth at 2 s and back out at 4 s. | 2 | 0 | 0 | 2 | 0 | none |
+| `quick_insert` | A shot, eight frames of another shot, and the first shot again. | 2 | 2 | 0 | 2 | 0 | none |
+| `flash` | One shot with a two-frame white flash at 2 s, then a hard cut at 4 s. | 1 | 1 | 1 | 1 | 0 | flash at 2.0 s, flash at 2.067 s |
+| `whip_pan` | A wide picture, held, whipped sideways over eight frames at 2 s, and held again. | 0 | 0 | 1 | 0 | 1 | none |
+| `fast_pan` | A wide picture, held, panned sideways by a full frame width over a second, and held again. | 0 | 0 | 0 | 0 | 0 | none |
+| `pan_and_flash` | A steady pan with a four-frame flash in it, then a hard cut to a one-second dissolve. | 1 | 1 | 1 | 1 | 1 | flash at 2.0 s |
+| `slow_fade` | One shot fading into another over one second: a new shot with no single cut frame. | 1 | 0 | 0 | 0 | 0 | none |
+| `no_cut_motion` | One shot of steady movement with no edit in it. | 0 | 0 | 0 | 0 | 0 | none |
+| `on_twos` | An animation that moves every other frame, with one hard cut at 2 s. | 1 | 1 | 0 | 1 | 0 | none |
+| **Total** | | **14** | **8** | **3** | **13** | **2** | |
+
+Measured on 26 December 2026 in a cloud container, with the clips drawn by ffmpeg 6. Read it with three cautions.
+The clips are test patterns, not footage, so the table says how each finder behaves on clean edits and never how it
+does on a real reel. Both finders miss the slow fade. And the whip pan here moves too far a frame for the
+frame-difference finder to recognise as one move, so both call it a cut; the slower `fast_pan` is left alone by both.
+
 ## Role in the brain
 
 Content Watcher is the fleet's senses: the perception layer that turns what Krish sees into measured text, with no model
@@ -164,6 +215,20 @@ Each consumer below depends on exact fields or commands. A change to any of them
 | content-engine: week options for plan-week and the Inspiration candidates | `content_reads` | `id`, `sha256`, `source_url`, `platform`, `shape`, `read_md` |
 | content-engine's UX-feedback lane (`apps/control-plane/api/ux-feedback/`) | what `content_watcher/feedback.py` uploads to Ventures > Bugs & Issues > venture | the stills and `feedback.md` written by `timeline --profile ux` |
 | music-watcher (trackcard) | the command line, run on the worker or a home computer | `content-watch fetch <url>` for the media and `content-watch audio <file> --format wav` for a 16-bit PCM WAV at the source's own sample rate (pinned by `tests/test_cw_audio.py`) |
+
+### Fields added on 26 December 2026, and who is told
+
+Nothing any consumer relies on was changed, renamed or removed. These are the additions, and the consumers they are
+announced to before they ship, in the pull request that carries them:
+
+| Consumer | What changes for it | What it is told |
+|---|---|---|
+| taste-engine | `read.shots` gains `cut_finder`, `cut_details`, `not_cuts`, `frames_read` and, on a shot, `continues`. `read_md` can gain a "Sudden changes that are not cuts" line and "back to the camera setup of shot N" on a shot. `post`, `heard`, `words_text` and `machine_stills` are untouched. | The new fields and lines, and that cut counts on a video read again can differ from an earlier reading, because the cut finder changed. |
+| content-engine: week options for plan-week and the Inspiration candidates | The same new lines in `read_md`. `id`, `sha256`, `source_url`, `platform` and `shape` are untouched. | The same. |
+| content-engine's video engine (a new reader, not one that relies on anything yet) | `content-watch timeline` keeps `word_timings`, `face_samples`, `text_boxes`, `screen_text_track`, `cuts`, `shots` (with `look` and `motion_energy`) and `event_map`; `content-watch cuts` and `content-watch events` print one measure each. | That these exist, where they are documented, and that they have been measured on drawn clips only. |
+| content-engine's UX-feedback lane | Nothing: the lane asks for none of the added measures, and `feedback.md` and the stills are as before. | That nothing changes for it. |
+| Control Center's North Star reader | Nothing it reads. A video reading makes one pass over the frames for its cuts, as before. | That the cut finder changed, in case a reading's time moves. |
+| music-watcher | Nothing: `fetch` and `audio` are untouched. | Nothing to tell. |
 
 ---
 
