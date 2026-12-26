@@ -50,6 +50,45 @@ def cuts(path: Path, *, threshold: float = SCENE_THRESHOLD, timeout: float = 900
     return deduped
 
 
+def frame_cuts(path: Path, *, duration: float, fps: float, timeout: float = 900) -> dict | None:
+    """Cuts from the change between consecutive frames, read on every frame: `cuts` (each with its time, frame
+    number, change and `soft` for a punch-in at the same angle), `not_cuts` (light flashes, whips and fast moves,
+    listed apart) and `shots`, each naming the earlier shot whose camera setup it returns to as `continues`.
+    None when numpy is missing. The method is HyperFrames', ported in `cutfinder.py` and `setups.py`."""
+    from . import cutfinder
+
+    return cutfinder.frame_cuts(path, duration=duration, fps=fps, timeout=timeout)
+
+
+CUT_FINDERS = ("frame_difference", "scene_score")
+
+
+def cut_finder() -> str:
+    """The cut finder readings use: the frame-difference finder, the default since 26 December 2026, when it found
+    13 of 14 known cuts on the drawn bench clips against the scene score's 8, with 2 false cuts against 3
+    (`content-watch bench-cuts`). CONTENT_WATCH_CUT_FINDER=scene_score goes back to ffmpeg's scene score."""
+    import os
+
+    asked = os.environ.get("CONTENT_WATCH_CUT_FINDER", "").strip().lower()
+    return asked if asked in CUT_FINDERS else CUT_FINDERS[0]
+
+
+def shot_cuts(path: Path, *, duration: float, fps: float, finder: str | None = None,
+              timeout: float = 900) -> tuple[list[float], dict | None]:
+    """The cut times every reading lists, in seconds, and the frame-difference finder's detail when it was the
+    one used (None when the scene score was). The frame-difference finder is the default; the scene score answers
+    when it is asked for, when numpy is missing, or when the frame-difference finder fails on a file."""
+    finder = finder or cut_finder()
+    if finder == "frame_difference":
+        try:
+            detail = frame_cuts(path, duration=duration, fps=fps, timeout=timeout)
+        except Exception:  # noqa: BLE001 - a reading must never fail for want of the newer finder
+            detail = None
+        if detail is not None:
+            return [round(cut["t"], 2) for cut in detail["cuts"]], detail
+    return [time for time in cuts(path, timeout=timeout) if 0.1 < time < duration - 0.1], None
+
+
 @dataclass
 class Frames:
     fps: float

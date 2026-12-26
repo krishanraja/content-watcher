@@ -1,4 +1,5 @@
-"""content-watch: fetch, read, timeline, audio, transcribe, bench-speech, voice, watch and doctor."""
+"""content-watch: fetch, read, timeline, cuts, events, audio, transcribe, bench-speech, bench-cuts, voice, watch
+and doctor."""
 
 from __future__ import annotations
 
@@ -155,6 +156,50 @@ def _bench_speech(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cuts(args: argparse.Namespace) -> int:
+    """One video's cuts by frame, the sudden changes that are not cuts, and its shots, printed as JSON."""
+    from video_compression.ffmpeg import probe_media
+
+    from .read import visual
+
+    path = Path(args.path).expanduser().resolve()
+    try:
+        info = probe_media(path)
+        found = visual.frame_cuts(path, duration=info.duration_seconds, fps=info.fps)
+    except Exception as exc:  # noqa: BLE001 - say what went wrong in one line
+        print(f"Failed: {exc}")
+        return 2
+    if found is None:
+        print("Failed: the frame-difference cut finder needs numpy and a video with at least two frames")
+        return 2
+    if args.compare:
+        found["scene_score_cuts"] = [t for t in visual.cuts(path) if 0.1 < t < info.duration_seconds - 0.1]
+    print(json.dumps({"file": path.name, "duration_s": round(info.duration_seconds, 3), **found}, indent=2))
+    return 0
+
+
+def _bench_cuts(args: argparse.Namespace) -> int:
+    """Both cut finders on clips whose cuts are known: prints the table and writes a local JSON report."""
+    from . import cutbench
+
+    try:
+        marked = [float(value) for value in args.cuts.split(",") if value.strip()] if args.cuts else None
+        if (args.clip is None) != (marked is None):
+            print("Failed: give --clip and --cuts together, e.g. --clip reel.mp4 --cuts 1.2,3.45")
+            return 2
+        target, report = cutbench.bench(
+            Path(args.out).expanduser().resolve(),
+            clip=Path(args.clip).expanduser().resolve() if args.clip else None, clip_cuts=marked, keep=args.keep,
+        )
+    except (ValueError, FileExistsError, RuntimeError) as exc:
+        print(f"Failed: {exc}")
+        return 2
+    for line in cutbench.summary(report):
+        print(line)
+    print(f"  {target}")
+    return 0
+
+
 def _voice(args: argparse.Namespace) -> int:
     from . import transcribe
     from .read import speakers
@@ -293,6 +338,20 @@ def build_parser() -> argparse.ArgumentParser:
     bench_speech.add_argument("--model", default="turbo", help="faster-whisper model when hearing (default turbo)")
     bench_speech.add_argument("--language", help="the language spoken, e.g. en (default: Whisper decides)")
     bench_speech.set_defaults(func=_bench_speech)
+
+    cuts = sub.add_parser("cuts", help="one video's cuts read frame by frame, with light flashes and fast moves "
+                          "listed apart and each shot naming the earlier camera setup it returns to (JSON, local only)")
+    cuts.add_argument("path")
+    cuts.add_argument("--compare", action="store_true", help="also list the cuts ffmpeg's scene score finds")
+    cuts.set_defaults(func=_cuts)
+
+    bench_cuts = sub.add_parser("bench-cuts", help="both cut finders on drawn clips with known cuts, or on one "
+                                "clip whose cuts you marked: true cuts found and false cuts, side by side (local only)")
+    bench_cuts.add_argument("--out", default="benches")
+    bench_cuts.add_argument("--clip", help="score one clip of your own instead of the drawn ones")
+    bench_cuts.add_argument("--cuts", help="with --clip: its true cut times in seconds, comma separated, e.g. 1.2,3.45")
+    bench_cuts.add_argument("--keep", action="store_true", help="keep the drawn clips beside the report")
+    bench_cuts.set_defaults(func=_bench_cuts)
 
     voice = sub.add_parser("voice", help="enrolled voices that transcripts name (kept on this machine only)")
     voice.add_argument("action", choices=("add", "list", "remove"))

@@ -78,6 +78,10 @@ def _video(data: dict) -> list[str]:
     if data.get("camera_moves"):
         moves = ", ".join(f"{m['kind'].replace('_', ' ')} at {_clock(m['start'])}" for m in data["camera_moves"][:20])
         out.append(f"- Camera moves: {moves}.")
+    if shots.get("not_cuts"):
+        named = ", ".join(f"{'light flash' if n['kind'] == 'flash' else 'fast move'} at {_clock(n['t'])}"
+                          for n in shots["not_cuts"][:20])
+        out.append(f"- Sudden changes that are not cuts: {named}.")
     out += ["", "## Shots"]
     for number, shot in enumerate(shots["list"], start=1):
         bits = [f"{_clock(shot['start'])}–{_clock(shot['end'])}"]
@@ -85,6 +89,8 @@ def _video(data: dict) -> list[str]:
             bits.append(f"face {int(shot['face_share'] * 100)}%")
         if shot.get("move"):
             bits.append(shot["move"].replace("_", " "))
+        if shot.get("continues") is not None:
+            bits.append(f"back to the camera setup of shot {shot['continues'] + 1}")
         if shot.get("screen_text"):
             bits.append("text: \"" + _quote(" | ".join(shot["screen_text"]), 200) + "\"")
         out.append(f"{number}. " + ", ".join(bits))

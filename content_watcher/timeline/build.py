@@ -290,7 +290,7 @@ def build_standalone(path: Path, out: Path, *, profile: str = "auto", whisper_mo
     folder = _free_folder(Path(out) / f"{stem}_{sha[:12]}")
     folder.mkdir(parents=True)
     heard = audio.transcribe(path, model_size=whisper_model) if info.has_audio else audio.Heard("silent", "no_audio_stream")
-    cut_times = [t for t in visual.cuts(path) if 0.1 < t < duration - 0.1]
+    cut_times, cut_detail = visual.shot_cuts(path, duration=duration, fps=info.fps)
     edges = [0.0, *cut_times, duration]
     spans = [(edges[i], edges[i + 1]) for i in range(len(edges) - 1) if edges[i + 1] - edges[i] > 0.05]
     frames = visual.sample_frames(path, duration, info.width, info.height)

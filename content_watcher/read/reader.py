@@ -116,7 +116,7 @@ def read_video(path: Path, *, post: Post | None = None, captions: Path | None = 
         data["unmeasured"].append("words")
 
     # Shots.
-    cut_times = [time for time in visual.cuts(path) if 0.1 < time < duration - 0.1]
+    cut_times, cut_detail = visual.shot_cuts(path, duration=duration, fps=info.fps)
     edges = [0.0, *cut_times, duration]
     spans = [(edges[i], edges[i + 1]) for i in range(len(edges) - 1) if edges[i + 1] - edges[i] > 0.05]
     lengths = sorted(end - start for start, end in spans)
@@ -132,7 +132,17 @@ def read_video(path: Path, *, post: Post | None = None, captions: Path | None = 
             "max": round(lengths[-1], 2) if lengths else 0.0,
         },
         "list": [{"start": round(s, 2), "end": round(e, 2)} for s, e in spans],
+        "cut_finder": "frame_difference" if cut_detail else "scene_score",
     }
+    if cut_detail:
+        # Added 26 December 2026: what the frame-difference finder knows beyond the cut times.
+        data["shots"]["cut_details"] = cut_detail["cuts"]
+        data["shots"]["not_cuts"] = cut_detail["not_cuts"]
+        data["shots"]["frames_read"] = {key: cut_detail[key] for key in ("fps", "frames", "every_frame")}
+        if len(cut_detail["shots"]) == len(spans):
+            for shot, measured in zip(data["shots"]["list"], cut_detail["shots"]):
+                if "continues" in measured:
+                    shot["continues"] = measured["continues"]
 
     frames = visual.sample_frames(path, duration, info.width, info.height)
     if frames is None:
